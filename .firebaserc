@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "mimetic-pipe-s2b0k",
+    "production": "mimetic-pipe-s2b0k"
+  }
+}

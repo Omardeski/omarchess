@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مراجعة الشطرنج — تحليل PGN بمحرك Stockfish 16 NNUE</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2381b64c'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='40' fill='white'%3E%E2%99%9E%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="موقع تحليل ومراجعة مباريات الشطرنج PGN بأسلوب Chess.com باستخدام أقوى محرك شطرنج Stockfish 16 NNUE مع رقعة خشبية فاخرة ونسبة دقة وتصنيف دقيق للنقلات." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">♞</div>
+      <h1 class="brand-title">
+        <span>مراجعة الشطرنج</span>
+        <span class="engine-pill" id="engineStatusPill">
+          <span class="engine-dot"></span>
+          <span id="engineNameText" class="mono" dir="ltr">Stockfish 16 NNUE</span>
+        </span>
+      </h1>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="ghost-icon-btn" id="themeBtn" title="تغيير خامة الرقعة (جوز فاخر / ماهوجني / أخضر)" aria-label="تغيير خامة الرقعة">
+        <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"/><circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></svg>
+      </button>
+      <button class="ghost-icon-btn active" id="soundBtn" title="الصوت" aria-label="تفعيل أو كتم الصوت">
+        <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Large Dominant Wooden Board Stage -->
+    <section class="board-stage" aria-label="رقعة الشطرنج والتحليل">
+      <div class="stage-inner">
+        <!-- Top Player Bar -->
+        <div class="player-bar" id="topPlayerBar">
+          <div class="player-info">
+            <div class="player-avatar black" id="topAvatar">♚</div>
+            <div class="player-meta">
+              <div class="player-name-row">
+                <span class="player-name" id="topPlayerName">الأسود</span>
+                <span class="player-elo mono" dir="ltr" id="topPlayerElo"></span>
+              </div>
+              <div class="captured-row" id="topCaptured"></div>
+            </div>
+          </div>
+          <div class="player-acc-chip black-chip mono" dir="ltr" id="topAccChip"></div>
+        </div>
+
+        <!-- Mode Banner (Exploration or Retry Mistake) -->
+        <div class="mode-banner" id="modeBanner">
+          <span id="modeBannerText"></span>
+          <button class="coach-btn" id="exitModeBtn">العودة للمباراة</button>
+        </div>
+
+        <!-- Pro Chess.com Eval Bar + Luxury Beveled Wooden Chessboard -->
+        <div class="board-row">
+          <div class="eval-bar-wrap" id="evalBarWrap" title="تقييم Stockfish 16">
+            <div class="eval-fill-dark"></div>
+            <div class="eval-fill-light" id="evalFillLight"></div>
+            <span class="eval-notch left"></span>
+            <span class="eval-notch right"></span>
+            <span class="eval-label top mono" dir="ltr" id="evalLabelTop"></span>
+            <span class="eval-label bottom mono" dir="ltr" id="evalLabelBottom">0.0</span>
+          </div>
+
+          <div class="board-frame">
+            <div class="board-container" id="boardContainer">
+              <div class="chessboard" id="chessboard"></div>
+              <div class="slide-layer" id="slideLayer"></div>
+              <svg class="arrow-layer" id="arrowLayer" viewBox="0 0 800 800"></svg>
+              <div class="promo-overlay" id="promoOverlay">
+                <div class="promo-box" id="promoBox"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Player Bar -->
+        <div class="player-bar" id="bottomPlayerBar">
+          <div class="player-info">
+            <div class="player-avatar white" id="bottomAvatar">♔</div>
+            <div class="player-meta">
+              <div class="player-name-row">
+                <span class="player-name" id="bottomPlayerName">الأبيض</span>
+                <span class="player-elo mono" dir="ltr" id="bottomPlayerElo"></span>
+              </div>
+              <div class="captured-row" id="bottomCaptured"></div>
+            </div>
+          </div>
+          <div class="player-acc-chip white-chip mono" dir="ltr" id="bottomAccChip"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Game Review Sidebar with Clean Minimal Dock -->
+    <aside class="sidebar" aria-label="لوحة التقرير والمراجعة">
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" id="tabBtnImport" data-tab="import">
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>استيراد</span>
+        </button>
+        <button class="tab-btn" id="tabBtnSummary" data-tab="summary" disabled>
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>التقرير</span>
+        </button>
+        <button class="tab-btn" id="tabBtnReview" data-tab="review" disabled>
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 16 16 12 12 8"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+          <span>المراجعة</span>
+        </button>
+      </nav>
+
+      <!-- TAB 1: IMPORT PGN -->
+      <div class="tab-pane active" id="paneImport">
+        <div>
+          <div class="section-label">
+            <span>الصق نص المباراة (<span class="mono" dir="ltr">PGN</span>)</span>
+            <label class="subtle-upload-link" for="pgnFileInput">
+              <span>رفع ملف</span>
+              <span class="mono" dir="ltr">.pgn</span>
+              <input type="file" id="pgnFileInput" accept=".pgn,.txt" hidden />
+            </label>
+          </div>
+          <textarea
+            id="pgnInput"
+            class="pgn-textarea"
+            placeholder="الصق هنا نص الـ PGN من Chess.com أو Lichess، أو النقلات فقط"
+          ></textarea>
+        </div>
+
+        <div>
+          <div class="section-label">
+            <span>عمق التحليل</span>
+          </div>
+          <div class="depth-grid" id="depthGrid">
+            <button type="button" class="depth-option" data-depth="12">
+              <div class="depth-name">سريع</div>
+              <div class="depth-sub mono" dir="ltr">D12</div>
+            </button>
+            <button type="button" class="depth-option selected" data-depth="16">
+              <div class="depth-name">متوازن</div>
+              <div class="depth-sub mono" dir="ltr">D16</div>
+            </button>
+            <button type="button" class="depth-option" data-depth="18">
+              <div class="depth-name">عميق</div>
+              <div class="depth-sub mono" dir="ltr">D18</div>
+            </button>
+            <button type="button" class="depth-option" data-depth="20">
+              <div class="depth-name">خارق</div>
+              <div class="depth-sub mono" dir="ltr">D20</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="error-box" id="errorBox"></div>
+
+        <button class="btn-analyze" id="analyzeBtn">
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>مراجعة المباراة الآن</span>
+        </button>
+
+        <!-- Progress Panel -->
+        <div class="progress-box" id="progressBox">
+          <div class="progress-header">
+            <span id="progressTitle">جاري التحليل بمحرك Stockfish 16...</span>
+            <span class="mono" dir="ltr" id="progressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-sub">
+            <span id="progressMoveInfo">تحضير المحرك...</span>
+            <span class="mono" dir="ltr" id="progressCount">0 / 0</span>
+          </div>
+        </div>
+
+        <!-- Sample Famous Games -->
+        <div>
+          <div class="section-label">
+            <span>مباريات شهيرة للتجربة:</span>
+          </div>
+          <div class="samples-list" id="samplesList"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: SUMMARY (GAME REVIEW REPORT) -->
+      <div class="tab-pane" id="paneSummary">
+        <div class="graph-card">
+          <div class="graph-head">
+            <span>منحنى الأفضلية</span>
+            <span class="mono" dir="ltr" id="graphHoverInfo"></span>
+          </div>
+          <div class="graph-canvas-wrap">
+            <canvas id="evalGraph" width="400" height="102"></canvas>
+            <div class="eval-graph-cursor" id="evalGraphCursor"></div>
+          </div>
+        </div>
+
+        <div class="accuracy-grid">
+          <div class="acc-card">
+            <div class="acc-player" id="sumWhiteName">الأبيض</div>
+            <div class="acc-score white-box mono" dir="ltr" id="sumWhiteAcc">0.0%</div>
+            <div class="acc-rating">الأداء المقدر: <strong class="mono" dir="ltr" id="sumWhiteEst">—</strong></div>
+          </div>
+          <div class="acc-card">
+            <div class="acc-player" id="sumBlackName">الأسود</div>
+            <div class="acc-score black-box mono" dir="ltr" id="sumBlackAcc">0.0%</div>
+            <div class="acc-rating">الأداء المقدر: <strong class="mono" dir="ltr" id="sumBlackEst">—</strong></div>
+          </div>
+        </div>
+
+        <div class="class-table" id="classTable"></div>
+
+        <div class="phases-card" id="phasesCard"></div>
+
+        <div id="momentsSection" style="display:none;">
+          <div class="section-label"><span>أهم اللحظات</span></div>
+          <div class="moments-wrap" id="momentsWrap"></div>
+        </div>
+
+        <button class="btn-analyze" id="startReviewBtn">
+          <span>ابدأ المراجعة نقلة بنقلة</span>
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </button>
+      </div>
+
+      <!-- TAB 3: COACH REVIEW & MOVE LIST -->
+      <div class="tab-pane" id="paneReview">
+        <div class="coach-card" id="coachCard">
+          <div class="coach-top">
+            <img class="coach-badge-img" id="coachBadgeImg" alt="" draggable="false" />
+            <div class="coach-headline">
+              <div class="coach-move-title">
+                <span id="coachTitle">بداية المباراة</span>
+                <span class="coach-acc-pill" id="coachAccPill" style="display:none;"></span>
+                <span class="coach-eval-pill mono" dir="ltr" id="coachEval">+0.2</span>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted);" id="coachSub">اضغط التالية للتنقل بين النقلات</div>
+            </div>
+          </div>
+          <div class="coach-comment" id="coachComment">اختر أي نقلة من الجدول أو اضغط على «التالية» لاستعراض المراجعة خطوة بخطوة.</div>
+          <div class="coach-actions" id="coachActions"></div>
+        </div>
+
+        <div class="opening-bar" id="openingBar" style="display:none;">
+          <div>
+            <span class="opening-eco mono" dir="ltr" id="openingEco"></span>
+            <span id="openingNameAr" style="font-weight:700; margin-right:6px;"></span>
+          </div>
+          <span class="mono" dir="ltr" id="openingNameEn" style="font-size:11px; color:var(--text-muted);"></span>
+        </div>
+
+        <div class="engine-lines">
+          <div class="engine-lines-head">
+            <span id="linesHeaderTitle">خطوط Stockfish 16</span>
+            <span class="mono" dir="ltr" id="linesDepthBadge">D16</span>
+          </div>
+          <div id="engineLinesBody"></div>
+        </div>
+
+        <div class="moves-scroll" id="movesList"></div>
+      </div>
+
+      <!-- Single Clean Essential Navigation Bar (5 essential controls only!) -->
+      <div class="review-dock" id="reviewDock">
+        <button class="dock-icon-btn" id="btnFlip" title="قلب الرقعة (F)" aria-label="قلب الرقعة">
+          <svg class="ctrl-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        </button>
+        <button class="dock-icon-btn" id="btnFirst" title="بداية المباراة (↑)" aria-label="البداية">
+          <svg class="ctrl-svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,5 15,12 5,19"/><rect x="17.5" y="5" width="2.5" height="14" rx="1"/></svg>
+        </button>
+        <button class="dock-step-btn prev" id="btnPrev" title="النقلة السابقة (←)">
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          <span>السابقة</span>
+        </button>
+        <button class="dock-step-btn next" id="btnNext" title="النقلة التالية (→)">
+          <span>التالية</span>
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button class="dock-icon-btn" id="btnLast" title="نهاية المباراة (↓)" aria-label="النهاية">
+          <svg class="ctrl-svg" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="5" width="2.5" height="14" rx="1"/><polygon points="19,5 9,12 19,19"/></svg>
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
