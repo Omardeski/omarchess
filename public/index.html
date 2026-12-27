@@ -128,7 +128,7 @@
             </label>
           </div>
           <textarea
-            id="pgnInput"
+            id="pgnInput" aria-label="نص المباراة PGN"
             class="pgn-textarea"
             placeholder="الصق هنا نص الـ PGN من Chess.com أو Lichess، أو النقلات فقط"
           ></textarea>
@@ -166,7 +166,7 @@
         </button>
 
         <!-- Progress Panel -->
-        <div class="progress-box" id="progressBox">
+        <div class="progress-box" id="progressBox" role="status">
           <div class="progress-header">
             <span id="progressTitle">جاري التحليل بمحرك Stockfish 16...</span>
             <span class="mono" dir="ltr" id="progressPct">0%</span>
@@ -264,7 +264,7 @@
           <div id="engineLinesBody"></div>
         </div>
 
-        <div class="moves-scroll" id="movesList"></div>
+        <div class="moves-scroll" id="movesList" aria-label="نقلات المباراة"></div>
       </div>
 
       <!-- Single Clean Essential Navigation Bar (5 essential controls only!) -->

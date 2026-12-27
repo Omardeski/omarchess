@@ -85,7 +85,7 @@ const CLASSIFICATION_META = {
 
 /**
  * Convert score (from White's perspective) to White's Expected Points / Win% in [0, 100].
- * Standard Lichess / Chess.com logistic curve calibrated against millions of games.
+ * Logistic estimate of White’s winning chances.
  */
 function whiteWinProbability(scoreType, score) {
   if (scoreType === 'mate') {
@@ -104,7 +104,7 @@ function moverWinProbability(scoreType, score, moverColor) {
 }
 
 /**
- * Per-move accuracy (0..100) matching Lichess / Chess.com CAPS exponential decay from Expected Points Loss.
+ * Per-move accuracy (0..100) using exponential decay from Expected Points Loss.
  */
 function computeMoveAccuracy(wpLoss) {
   if (wpLoss <= 0.1) return 100;
@@ -179,7 +179,7 @@ function pvUciToSan(fen, pvUci, maxMoves = 6) {
 }
 
 /**
- * Strict Chess.com-style sacrifice detector:
+ * Sacrifice heuristic:
  * True ONLY if the mover offers a genuine net material sacrifice (>= 2 pawns)
  * of a non-pawn piece (N/B/R/Q) where opponent's best/legal capture wins real material
  * and the mover isn't just making an equal trade or escaping a trapped piece trivially.
@@ -236,15 +236,11 @@ function isGenuinePieceSacrifice(fenBefore, fenAfter, move, pvAfterUci) {
 
 /**
  * Check if the move is a trivial obvious recapture (e.g. opponent just took our queen/rook and we take back)
- * Chess.com does NOT award Great (!) for obvious forced recaptures.
  */
-function isTrivialRecapture(fenBefore, move, prevMove) {
+function isTrivialRecapture(move, prevMove) {
   if (!move.captured || !prevMove) return false;
   if (move.to !== prevMove.to) return false;
-  const capturedVal = PIECE_VALUES[move.captured] || 0;
-  const movedVal = PIECE_VALUES[move.piece] || 0;
-  // Taking back on the exact square the opponent just captured on, with equal or lower value piece
-  return prevMove.captured && capturedVal >= 3 && movedVal <= capturedVal + 1;
+  return Boolean(prevMove.captured && PIECE_VALUES[move.captured] >= PIECE_VALUES[prevMove.captured]);
 }
 
 /**
@@ -253,10 +249,9 @@ function isTrivialRecapture(fenBefore, move, prevMove) {
  */
 function getDirectHangingLoss(fenBefore, fenAfter, move, pvAfterUci) {
   try {
-    const pieceVal = PIECE_VALUES[move.piece] || 0;
-    if (pieceVal < 3 || !pvAfterUci || pvAfterUci.length === 0) return 0;
+    if (!pvAfterUci || pvAfterUci.length === 0) return 0;
     const replyUci = pvAfterUci[0];
-    if (!replyUci || replyUci.slice(2, 4) !== move.to) return 0;
+    if (!replyUci) return 0;
 
     const sim = new Chess(fenAfter);
     const cap = sim.move({
@@ -264,7 +259,7 @@ function getDirectHangingLoss(fenBefore, fenAfter, move, pvAfterUci) {
       to: replyUci.slice(2, 4),
       promotion: replyUci[4],
     });
-    if (!cap) return 0;
+    if (!cap?.captured || PIECE_VALUES[cap.captured] < 3) return 0;
 
     const matBefore = getMaterial(fenBefore);
     const matAfterCap = getMaterial(sim.fen());
@@ -276,7 +271,7 @@ function getDirectHangingLoss(fenBefore, fenAfter, move, pvAfterUci) {
     if (netDiff >= -2) return 0;
 
     // Check if mover has an immediate recapture on move.to that wins back the capturing piece
-    const recaps = sim.moves({ verbose: true }).filter((m) => m.to === move.to);
+    const recaps = sim.moves({ verbose: true }).filter((m) => m.to === cap.to);
     const recapVal = recaps.length > 0 ? PIECE_VALUES[cap.piece] || 0 : 0;
     const netLoss = Math.abs(netDiff) - recapVal;
     return Math.max(0, netLoss);
@@ -286,7 +281,7 @@ function getDirectHangingLoss(fenBefore, fenAfter, move, pvAfterUci) {
 }
 
 /**
- * Classify a single move using strict Chess.com Expected Points Loss (EPL) thresholds
+ * Classify a single move using estimated win-probability loss
  * and accurate Great (!), Brilliant (!!), and Miss (✕) criteria.
  */
 function classifyMove({
@@ -302,24 +297,20 @@ function classifyMove({
   openingBookPlies,
   isCheckmate,
   isStalemate,
+  isDraw = false,
 }) {
   const mover = move.color;
   const playedUci = move.from + move.to + (move.promotion || '');
 
-  const bestLine = evalBefore.lines[0] || {
-    scoreType: 'cp',
-    score: 0,
-    moveUci: playedUci,
-    pvUci: [playedUci],
-  };
-  const secondLine = evalBefore.lines[1] || null;
-
+  const bestLine = evalBefore.lines[0];
+  if (!bestLine) throw new Error('تقييم ما قبل النقلة مفقود.');
+  const [first, secondLine] = evalBefore.alternatives || evalBefore.lines;
   let afterScoreType, afterScore, afterPv;
   if (isCheckmate) {
     afterScoreType = 'mate';
     afterScore = mover === 'w' ? 1 : -1;
     afterPv = [];
-  } else if (isStalemate) {
+  } else if (isStalemate || isDraw) {
     afterScoreType = 'cp';
     afterScore = 0;
     afterPv = [];
@@ -328,9 +319,7 @@ function classifyMove({
     afterScore = evalAfter.lines[0].score;
     afterPv = evalAfter.lines[0].pvUci || [];
   } else {
-    afterScoreType = bestLine.scoreType;
-    afterScore = bestLine.score;
-    afterPv = [];
+    throw new Error('تقييم ما بعد النقلة مفقود.');
   }
 
   const winBefore = moverWinProbability(bestLine.scoreType, bestLine.score, mover);
@@ -338,7 +327,7 @@ function classifyMove({
     ? 100
     : moverWinProbability(afterScoreType, afterScore, mover);
 
-  const isTopEngineMove = bestLine.moveUci === playedUci;
+  const isTopEngineMove = bestLine.moveUci === playedUci || legalMovesBefore === 1 || isCheckmate;
   const cpBefore =
     bestLine.scoreType === 'mate'
       ? (bestLine.score > 0 ? 1200 : -1200) * (mover === 'w' ? 1 : -1)
@@ -361,7 +350,7 @@ function classifyMove({
 
   // Direct hanging-piece guard (e.g. 9... Qxd5 hanging Queen to 10. Nxd5 even if already down material!)
   const hangingLoss =
-    !isTopEngineMove && !stillCrushing && !wasAlreadyMated && cpAfter < 150
+    !isTopEngineMove && !wasAlreadyMated && afterScoreType !== 'mate' && cpLoss >= 100
       ? getDirectHangingLoss(fenBefore, fenAfter, move, afterPv)
       : 0;
 
@@ -369,7 +358,7 @@ function classifyMove({
     wpLoss = Math.max(wpLoss, 28);
   } else if (hangingLoss >= 3) {
     wpLoss = Math.max(wpLoss, 16);
-  } else if (!isTopEngineMove && !stillCrushing && !wasAlreadyMated && legalMovesBefore > 1 && cpBefore > -700) {
+  } else if (!isTopEngineMove && !stillCrushing && !wasAlreadyMated && legalMovesBefore > 1) {
     if (cpLoss >= 450) {
       wpLoss = Math.max(wpLoss, 24);
     } else if (cpLoss >= 230) {
@@ -379,13 +368,13 @@ function classifyMove({
     }
   }
 
-  const accuracy = computeMoveAccuracy(wpLoss);
+
 
   let secondMoveGap = 0;
   let winSecond = null;
   if (secondLine) {
     winSecond = moverWinProbability(secondLine.scoreType, secondLine.score, mover);
-    secondMoveGap = Math.max(0, winBefore - winSecond);
+    secondMoveGap = Math.max(0, moverWinProbability(first.scoreType, first.score, mover) - winSecond);
   }
 
   // Forced mate checks (only flag allowedForcedMate as blunder if position wasn't already dead lost)
@@ -398,23 +387,29 @@ function classifyMove({
       ((mover === 'w' && afterScore > 0) || (mover === 'b' && afterScore < 0)));
   const allowedForcedMate =
     !wasAlreadyMated &&
-    winBefore >= 8 &&
+    !isTopEngineMove &&
     afterScoreType === 'mate' &&
     ((mover === 'w' && afterScore < 0) || (mover === 'b' && afterScore > 0));
 
-  const sacrifice = isGenuinePieceSacrifice(fenBefore, fenAfter, move, afterPv);
-  const trivialRecap = isTrivialRecapture(fenBefore, move, prevMove);
+  const missedMate = !isTopEngineMove && wasForcedMateForMover && !stillForcedMateForMover;
+  if (missedMate) wpLoss = Math.max(wpLoss, 6);
+  if (allowedForcedMate) wpLoss = Math.max(wpLoss, 24);
+  const accuracy = computeMoveAccuracy(wpLoss);
+  const sacrifice = (isTopEngineMove || stillForcedMateForMover) && isGenuinePieceSacrifice(fenBefore, fenAfter, move, afterPv);
+  const trivialRecap = isTrivialRecapture(move, prevMove);
 
-  // ===== Strict Chess.com Expected Points Loss Classification =====
+  // ===== Move classification =====
   let classification = 'good';
 
-  if (plyIndex < openingBookPlies && wpLoss <= 3.5) {
+  if (!isTopEngineMove && (allowedForcedMate || hangingLoss >= 5)) {
+    classification = 'blunder';
+  } else if (plyIndex < openingBookPlies && wpLoss <= 3.5) {
     classification = 'book';
   } else if (
     // BRILLIANT (!!): Genuine piece sacrifice that is best/near-best, keeps a good/winning position,
     // and isn't redundant in an already-overwhelming non-mate position.
-    sacrifice &&
-    (isTopEngineMove || wpLoss <= 1.5) &&
+    sacrifice && legalMovesBefore > 1 && !isCheckmate && !isDraw &&
+    (isTopEngineMove || (stillForcedMateForMover && !wasForcedMateForMover)) &&
     winAfter >= 50 &&
     !trivialRecap &&
     (stillForcedMateForMover || winBefore < 92 || secondMoveGap >= 8)
@@ -427,20 +422,20 @@ function classifyMove({
     legalMovesBefore > 1 &&
     !trivialRecap &&
     plyIndex >= 6 &&
-    (isTopEngineMove || wpLoss <= 0.8) &&
-    secondLine !== null &&
+    isTopEngineMove &&
+    secondLine &&
     secondMoveGap >= 20 &&
     winBefore <= 92 &&
     winAfter >= 45
   ) {
     classification = 'great';
-  } else if (isCheckmate || isTopEngineMove || wpLoss <= 0.5) {
+  } else if (isTopEngineMove) {
     classification = 'best';
   } else if (wpLoss <= 2.0) {
     classification = 'excellent';
   } else if (wpLoss <= 5.0) {
     classification = 'good';
-  } else if (wpLoss <= 10.0 && !allowedForcedMate && !(wasForcedMateForMover && !stillForcedMateForMover)) {
+  } else if (wpLoss <= 10.0 && !missedMate) {
     classification = 'inaccuracy';
   } else if (
     // MISS (✕): Missed a forced checkmate OR failed to punish an opponent's blunder/mistake
@@ -476,7 +471,7 @@ function classifyMove({
     ? (mover === 'w' ? '1-0' : '0-1')
     : formatEval(afterScoreType, afterScore);
 
-  const commentAr = generateCoachComment({
+  const commentAr = isDraw && !isStalemate ? 'انتهت المباراة بالتعادل.' : generateCoachComment({
     classification,
     move,
     bestMoveSan,
@@ -491,7 +486,8 @@ function classifyMove({
 
   return {
     ply: plyIndex + 1,
-    moveNumber: Math.floor(plyIndex / 2) + 1,
+    moveNumber: Number(fenBefore.split(' ')[5]),
+    whiteBeforePct: whiteWinProbability(bestLine.scoreType, bestLine.score),
     color: mover,
     san: move.san,
     uci: playedUci,
@@ -501,6 +497,7 @@ function classifyMove({
     captured: move.captured || null,
     fenBefore,
     fenAfter,
+    depth: evalAfter.depth ?? null,
     evalScoreType: afterScoreType,
     evalScore: afterScore,
     evalBeforeText,
@@ -546,7 +543,7 @@ function generateCoachComment({
     return `تعادل بالخنق (Stalemate)! لم يتبقَّ للخصم أي نقلة قانونية.`;
   }
 
-  const isCastle = move.san === 'O-O' || move.san === 'O-O-O';
+  const isCastle = move.san.startsWith('O-O');
   const isCheck = move.san.includes('+');
   const isCapture = Boolean(move.captured);
   const continuation = bestLineSan.length > 1 ? ` (${ltr(bestLineSan.slice(0, 4).join(' '))})` : '';
@@ -555,7 +552,7 @@ function generateCoachComment({
     case 'book':
       return `نقلة كتابية قياسية ضمن نظرية الافتتاح المعروفة.`;
     case 'brilliant':
-      return `نقلة عبقرية!! ${sanLtr} تضحية تكتيكية مذهلة تُربك دفاع الخصم وتمنحك تفوقاً حاسماً.`;
+      return `نقلة عبقرية!! ${sanLtr} تضحية تكتيكية مذهلة تحافظ على فرصك وفق تقييم المحرك.`;
     case 'great':
       return `نقلة رائعة! كانت ${sanLtr} النقلة الوحيدة التي تحفظ الأفضلية أو تقلب الموقف — أي بديل آخر كان سيكلّفك كثيراً.`;
     case 'best':
@@ -586,153 +583,7 @@ function generateCoachComment({
   }
 }
 
-/**
- * Volatility-Weighted + Harmonic Game Accuracy (Lichess / Chess.com CAPS2 calibrated formula).
- * Prevents inflated scores when a player plays trivial book moves then hangs a queen.
- */
-function calcCalibratedAccuracy(sideMoves, allMoves) {
-  if (sideMoves.length === 0) return 0;
-
-  // Build win-probability array across the full game to compute local position volatility
-  const winSeries = [50, ...allMoves.map((m) => m.whiteWinPct)];
-  const windowSize = Math.max(2, Math.min(8, Math.floor(allMoves.length / 10)));
-
-  let weightedSum = 0;
-  let weightTotal = 0;
-  let harmonicDenom = 0;
-
-  for (const m of sideMoves) {
-    const idx = m.ply; // 1..N
-    const start = Math.max(0, idx - Math.floor(windowSize / 2));
-    const end = Math.min(winSeries.length, start + windowSize);
-    const slice = winSeries.slice(start, end);
-    const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
-    const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / slice.length;
-    const stdDev = Math.sqrt(variance);
-
-    // Sharp/tactical moves carry higher weight (clamped to [0.5, 12] like Lichess/CAPS2)
-    const weight = Math.max(0.5, Math.min(12, stdDev));
-    weightedSum += m.accuracy * weight;
-    weightTotal += weight;
-
-    // Harmonic mean penalizes blunders realistically (floor 1 instead of 12)
-    harmonicDenom += 1 / Math.max(1, m.accuracy);
-  }
-
-  const volatilityMean = weightTotal > 0 ? weightedSum / weightTotal : 0;
-  const harmonicMean = sideMoves.length / harmonicDenom;
-  const finalAcc = (volatilityMean + harmonicMean) / 2;
-
-  return Math.round(Math.max(0, Math.min(100, finalAcc)) * 10) / 10;
-}
-
-function buildGameSummary(analyzedMoves, headers, opening) {
-  const emptyCounts = () => ({
-    brilliant: 0,
-    great: 0,
-    best: 0,
-    excellent: 0,
-    good: 0,
-    book: 0,
-    inaccuracy: 0,
-    mistake: 0,
-    miss: 0,
-    blunder: 0,
-  });
-
-  const stats = {
-    w: { counts: emptyCounts(), moves: [] },
-    b: { counts: emptyCounts(), moves: [] },
-  };
-
-  for (const m of analyzedMoves) {
-    stats[m.color].counts[m.classification] = (stats[m.color].counts[m.classification] || 0) + 1;
-    stats[m.color].moves.push(m);
-  }
-
-  function calcEstimatedRating(accuracy, moves, headerElo) {
-    const avgCpLoss =
-      moves.length > 0
-        ? moves.reduce((s, m) => s + Math.min(350, m.cpLoss), 0) / moves.length
-        : 60;
-    let est = 250 + Math.pow(Math.max(0, accuracy) / 100, 2.4) * 2600;
-    if (avgCpLoss < 15 && accuracy >= 93) est += 120;
-    const parsedElo = parseInt(headerElo, 10);
-    if (!Number.isNaN(parsedElo) && parsedElo >= 300 && parsedElo <= 3000) {
-      est = est * 0.72 + parsedElo * 0.28;
-    }
-    return Math.round(Math.max(300, Math.min(3000, est)) / 50) * 50;
-  }
-
-  function calcPhases(moves) {
-    const totalPlies = analyzedMoves.length;
-    const openingEnd = Math.min(20, Math.max(opening.bookPlies + 4, 14));
-    const endgameStart = Math.max(openingEnd + 6, Math.floor(totalPlies * 0.72));
-
-    const openingMoves = moves.filter((m) => m.ply <= openingEnd);
-    const middleMoves = moves.filter((m) => m.ply > openingEnd && m.ply <= endgameStart);
-    const endMoves = moves.filter((m) => m.ply > endgameStart);
-
-    const ratePhase = (arr) => {
-      if (arr.length === 0) return null;
-      const acc = calcCalibratedAccuracy(arr, analyzedMoves);
-      if (acc >= 90) return { accuracy: acc, label: 'ممتاز', icon: '★', color: '#81b64c' };
-      if (acc >= 80) return { accuracy: acc, label: 'جيد جداً', icon: '✓', color: '#96bc4b' };
-      if (acc >= 68) return { accuracy: acc, label: 'متوسط', icon: '?!', color: '#f7c631' };
-      if (acc >= 52) return { accuracy: acc, label: 'ضعيف', icon: '?', color: '#e58f2a' };
-      return { accuracy: acc, label: 'حرج', icon: '??', color: '#ca3431' };
-    };
-
-    return {
-      opening: ratePhase(openingMoves),
-      middlegame: ratePhase(middleMoves),
-      endgame: ratePhase(endMoves),
-    };
-  }
-
-  const whiteAcc = calcCalibratedAccuracy(stats.w.moves, analyzedMoves);
-  const blackAcc = calcCalibratedAccuracy(stats.b.moves, analyzedMoves);
-
-  const keyMoments = analyzedMoves
-    .filter((m) => ['brilliant', 'great', 'blunder', 'miss'].includes(m.classification))
-    .slice(0, 10)
-    .map((m) => ({
-      ply: m.ply,
-      moveNumber: m.moveNumber,
-      color: m.color,
-      san: m.san,
-      classification: m.classification,
-      badge: m.badge,
-      evalText: m.evalText,
-    }));
-
-  const cleanHeader = (val, fallback) => (val && val !== '?' && val !== '????.??.??' ? val : fallback);
-
-  return {
-    white: {
-      name: cleanHeader(headers.White, 'الأبيض'),
-      elo: cleanHeader(headers.WhiteElo, ''),
-      accuracy: whiteAcc,
-      estimatedRating: calcEstimatedRating(whiteAcc, stats.w.moves, headers.WhiteElo),
-      counts: stats.w.counts,
-      phases: calcPhases(stats.w.moves),
-    },
-    black: {
-      name: cleanHeader(headers.Black, 'الأسود'),
-      elo: cleanHeader(headers.BlackElo, ''),
-      accuracy: blackAcc,
-      estimatedRating: calcEstimatedRating(blackAcc, stats.b.moves, headers.BlackElo),
-      counts: stats.b.counts,
-      phases: calcPhases(stats.b.moves),
-    },
-    result: headers.Result || '*',
-    event: cleanHeader(headers.Event, 'مباراة شطرنج'),
-    date: cleanHeader(headers.Date, ''),
-    opening,
-    keyMoments,
-    totalPlies: analyzedMoves.length,
-  };
-}
+const { buildGameSummary } = require('./public/summary.mjs');
 
 module.exports = {
   CLASSIFICATION_META,
