@@ -1,44 +1,24 @@
-/**
- * Volatility-Weighted + Harmonic Game Accuracy.
- * Prevents inflated scores when a player plays trivial book moves then hangs a queen.
- */
-function calcCalibratedAccuracy(sideMoves, allMoves) {
-  if (sideMoves.length === 0) return null;
-
-  // Build win-probability array across the full game to compute local position volatility
-  const winSeries = [allMoves[0].whiteBeforePct, ...allMoves.map((m) => m.whiteWinPct)];
-  const windowSize = Math.max(2, Math.min(8, Math.floor(allMoves.length / 10)));
-
-  let weightedSum = 0;
-  let weightTotal = 0;
-  let harmonicDenom = 0;
-  let decisionWeight = 0;
-
-  for (const m of sideMoves) {
-    const idx = m.ply; // 1..N
-    const start = Math.max(0, idx - Math.floor(windowSize / 2));
-    const end = Math.min(winSeries.length, start + windowSize);
-    const slice = winSeries.slice(start, end);
-    const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
-    const variance = slice.reduce((a, b) => a + (b - mean) ** 2, 0) / slice.length;
-    const stdDev = Math.sqrt(variance);
-
-    // Sharp/tactical moves carry higher weight (clamped to [0.5, 12])
-    const importance = m.classification === 'book' ? 0.35 : 1;
-    const weight = importance * Math.max(0.5, Math.min(12, stdDev));
-    weightedSum += m.accuracy * weight;
-    weightTotal += weight;
-
-    // Harmonic mean penalizes blunders realistically (floor 1 instead of 12)
-    harmonicDenom += importance / Math.max(1, m.accuracy);
-    decisionWeight += importance;
+// A decision in an already decided position gets less weight. Calibration
+// is a bounded adjustment of error odds, not a fixed deduction. Fade it
+// in for short sequences and never score below the worst individual move.
+export function calcCalibratedAccuracy(sideMoves) {
+  let weightedLoss = 0;
+  let total = 0;
+  let worst = 100;
+  for (const move of sideMoves) {
+    if (move.forced) continue;
+    const book = move.classification === 'book' ? 0.7 : 1;
+    const decided = Math.abs(move.whiteBeforePct - 50) > 44;
+    const weight = book * (decided ? 0.4 : 1);
+    weightedLoss += weight * (100 - move.accuracy);
+    total += weight;
+    worst = Math.min(worst, move.accuracy);
   }
-
-  const volatilityMean = weightTotal > 0 ? weightedSum / weightTotal : 0;
-  const harmonicMean = decisionWeight / harmonicDenom;
-  const finalAcc = (volatilityMean + harmonicMean) / 2;
-
-  return Math.round(Math.max(0, Math.min(100, finalAcc)) * 10) / 10;
+  if (!total) return null;
+  const loss = weightedLoss / total;
+  const factor = 1 + 1.4 * Math.min(1, Math.max(0, total - 1) / 9);
+  const score = 100 * (100 - loss) / (100 + (factor - 1) * loss);
+  return Math.round(Math.max(worst, score) * 10) / 10;
 }
 
 export function buildGameSummary(analyzedMoves, headers, opening) {
@@ -97,7 +77,7 @@ export function buildGameSummary(analyzedMoves, headers, opening) {
 
     const ratePhase = (arr) => {
       if (arr.length === 0) return null;
-      const acc = calcCalibratedAccuracy(arr, analyzedMoves);
+      const acc = calcCalibratedAccuracy(arr);
       if (acc >= 90) return { accuracy: acc, label: 'ممتاز', icon: '★', color: '#81b64c' };
       if (acc >= 80) return { accuracy: acc, label: 'جيد جداً', icon: '✓', color: '#96bc4b' };
       if (acc >= 68) return { accuracy: acc, label: 'متوسط', icon: '?!', color: '#f7c631' };
@@ -112,8 +92,8 @@ export function buildGameSummary(analyzedMoves, headers, opening) {
     };
   }
 
-  const whiteAcc = calcCalibratedAccuracy(stats.w.moves, analyzedMoves);
-  const blackAcc = calcCalibratedAccuracy(stats.b.moves, analyzedMoves);
+  const whiteAcc = calcCalibratedAccuracy(stats.w.moves);
+  const blackAcc = calcCalibratedAccuracy(stats.b.moves);
 
   const keyMoments = analyzedMoves
     .filter((m) => ['brilliant', 'great', 'blunder', 'miss'].includes(m.classification))

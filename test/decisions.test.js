@@ -79,3 +79,38 @@ test('a reversed pair must be checked against the entire field', async () => {
   assert.equal(result.depth,18);
   assert.equal(result.full,true);
 });
+
+test('a severe preliminary verdict is checked with all legal moves first', async () => {
+  const { auditDecision } = require('../verification');
+  const calls = [];
+  const args = {
+    p: position('e4'), preliminary: { wpLoss: 12, verificationDepth: 18 }, depth: 16,
+    search: async (depth, roots) => {
+      calls.push([depth, roots]);
+      return { depth, lines: [line(60,'d2d4'),line(0,roots.length?'e2e4':'c2c4')] };
+    },
+  };
+  const result = await auditDecision(args);
+  assert.deepEqual(calls, [[20,[]],[20,['d2d4','e2e4']]]);
+  assert.equal(result.full, false);
+  assert.equal(result.playedLine.moveUci,'e2e4');
+  assert.equal(await auditDecision({...args, preliminary:{wpLoss:8.9}}),null);
+  assert.equal(await auditDecision({...args, p:{...args.p,isDraw:true}}),null);
+  assert.equal(await auditDecision({...args, preliminary:{wpLoss:50,verificationDepth:20}}),null);
+  assert.equal(calls.length,2);
+});
+
+test('game calibration is bounded, symmetric, monotone and robust to a single zero', () => {
+  const { calcCalibratedAccuracy: score } = require('../public/summary.mjs');
+  const m = accuracy => ({accuracy,whiteBeforePct:50});
+  const perfect = Array.from({length:30}, () => m(100));
+  assert.equal(score(perfect),100);
+  assert.equal(score([m(0)]),0);
+  assert.equal(score([m(43)]),43);
+  assert.equal(score([{...m(100),forced:true}]),null);
+  assert.ok(score([...perfect,m(0)]) > 85);
+  assert.ok(score([...perfect,m(0)]) < score([...perfect,m(25)]));
+  const decided = pct => score([...perfect,{...m(20),whiteBeforePct:pct}]);
+  assert.equal(decided(98),decided(2));
+  assert.ok(decided(98)>decided(50));
+});

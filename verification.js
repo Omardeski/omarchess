@@ -39,4 +39,20 @@ async function verifyDecision({ p, before, after, depth, book, search }) {
   return { depth: result.depth, full, lines: result.lines, playedLine };
 }
 
-module.exports = { verifyDecision };
+// Before issuing a costly verdict, reopen the entire position at a higher
+// depth. In particular, a two-move shortlist may have missed a third move.
+async function auditDecision({ p, preliminary, depth, search }) {
+  if (p.legalMovesBefore < 2 || p.isDraw || p.isCheckmate || p.isStalemate ||
+      preliminary.wpLoss < 9) return null;
+  const target = Math.min(22, Math.max(15, depth + 4));
+  if (preliminary.verificationDepth >= target) return null;
+  const all = await search(target, []);
+  const played = p.move.lan;
+  const candidate = all.lines.find(l => l.moveUci === played);
+  if (candidate) return { depth: all.depth, full: true, lines: all.lines, playedLine: candidate };
+  const pair = await search(target, [all.lines[0].moveUci, played]);
+  return { depth: pair.depth, full: false, lines: pair.lines,
+    playedLine: pair.lines.find(l => l.moveUci === played) };
+}
+
+module.exports = { verifyDecision, auditDecision };

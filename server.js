@@ -1,7 +1,7 @@
 const express = require('express');
 const path = require('path');
 const { Chess } = require('chess.js');
-const { verifyDecision } = require('./verification');
+const { verifyDecision, auditDecision } = require('./verification');
 const { parsePgnInput } = require('./pgn');
 const { StockfishEngine } = require('./engine');
 const {
@@ -133,18 +133,20 @@ app.post('/api/review', async (req, res) => {
       const p = plies[i];
       const after = p.isCheckmate || p.isDraw || p.isStalemate
         ? { lines: [] } : await evaluate(i + 1);
-      const verification = await verifyDecision({
-        p, before, after, depth, book: i < opening.bookPlies,
-        search: (target, searchMoves) => reviewEngine.analyzeFen(p.fenBefore, {
-          history: positionAt(parsed, i), depth: target, multipv: 2, searchMoves, signal,
-        }),
+      const search = (target, searchMoves) => reviewEngine.analyzeFen(p.fenBefore, {
+        history: positionAt(parsed, i), depth: target, multipv: 2, searchMoves, signal,
       });
-      const move = classifyMove({
-        verification,
+      const verification = await verifyDecision({
+        p, before, after, depth, book: i < opening.bookPlies, search,
+      });
+      const context = {
         ...p, plyIndex: i, prevMove: plies[i-1]?.move,
         prevMoveClassification: analyzedMoves.at(-1)?.classification ?? (offset ? req.body.previous : null),
         evalBefore: before, evalAfter: after, openingBookPlies: opening.bookPlies,
-      });
+      };
+      const preliminary = classifyMove({ ...context, verification });
+      const audit = await auditDecision({ p, preliminary, depth, search });
+      const move = audit ? classifyMove({ ...context, verification: audit }) : preliminary;
       analyzedMoves.push(move);
       before = after;
       sendEvent({ type: 'progress', completed: i + 2, total: totalPositions, ply: i + 1,
