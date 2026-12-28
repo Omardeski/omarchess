@@ -1,66 +1,8 @@
+import { sharedGame } from '/share.mjs';
 import { buildGameSummary } from '/summary.mjs';
 import { Chess } from '/vendor/chess.js';
 import { PIECE_DATA_URIS, PIECE_UNICODE } from '/pieces.js';
 import { BADGE_DATA_URIS, CHESSCOM_BADGES, badgeImgHtml } from '/badges.js';
-
-// ===== Curated Sample Famous Games =====
-const SAMPLE_GAMES = [
-  {
-    title: 'كاسباروف ضد توبالوف (1999) — الخالدة',
-    desc: 'أشهر تضحية رخ عبقرية في تاريخ الشطرنج (!!)',
-    tag: 'تضحيات عبقرية',
-    pgn: `[Event "Hoogovens Group A"]
-[Site "Wijk aan Zee NED"]
-[Date "1999.01.20"]
-[White "Garry Kasparov"]
-[Black "Veselin Topalov"]
-[WhiteElo "2812"]
-[BlackElo "2700"]
-[Result "1-0"]
-
-1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Be3 Bg7 5. Qd2 c6 6. f3 b5 7. Nge2 Nbd7 8. Bh6 Bxh6 9. Qxh6 Bb7 10. a3 e5 11. O-O-O Qe7 12. Kb1 a6 13. Nc1 O-O-O 14. Nb3 exd4 15. Rxd4 c5 16. Rd1 Nb6 17. g3 Kb8 18. Na5 Ba8 19. Bh3 d5 20. Qf4+ Ka7 21. Rhe1 d4 22. Nd5 Nbxd5 23. exd5 Qd6 24. Rxd4 cxd4 25. Re7+ Kb6 26. Qxd4+ Kxa5 27. b4+ Ka4 28. Qc3 Qxd5 29. Ra7 Bb7 30. Rxb7 Qc4 31. Qxf6 Kxa3 32. Qxa6+ Kxb4 33. c3+ Kxc3 34. Qa1+ Kd2 35. Qb2+ Kd1 36. Bf1 Rd2 37. Rd7 Rxd7 38. Bxc4 bxc4 39. Qxh8 Rd3 40. Qa8 c3 41. Qa4+ Ke1 42. f4 f5 43. Kc1 Rd2 44. Qa7 1-0`,
-  },
-  {
-    title: 'بول مورفي — مباراة الأوبرا (1858)',
-    desc: 'مباراة سريعة (17 نقلة) وتضحية رخ عبقرية',
-    tag: 'سريعة 17 نقلة',
-    pgn: `[Event "Paris Opera"]
-[Site "Paris FRA"]
-[Date "1858.10.21"]
-[White "Paul Morphy"]
-[Black "Duke Karl / Count Isouard"]
-[Result "1-0"]
-
-1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`,
-  },
-  {
-    title: 'بوبي فيشر — مباراة القرن (1956)',
-    desc: 'فيشر بعمر 13 عاماً يضحي بالوزير ضد دونالد بايرن',
-    tag: 'مباراة القرن',
-    pgn: `[Event "Third Rosenwald Trophy"]
-[Site "New York, NY USA"]
-[Date "1956.10.17"]
-[White "Donald Byrne"]
-[Black "Robert James Fischer"]
-[Result "0-1"]
-
-1. Nf3 Nf6 2. c4 g6 3. Nc3 Bg7 4. d4 O-O 5. Bf4 d5 6. Qb3 dxc4 7. Qxc4 c6 8. e4 Nbd7 9. Rd1 Nb6 10. Qc5 Bg4 11. Bg5 Na4 12. Qa3 Nxc3 13. bxc3 Nxe4 14. Bxe7 Qb6 15. Bc4 Nxc3 16. Bc5 Rfe8+ 17. Kf1 Be6 18. Bxb6 Bxc4+ 19. Kg1 Ne2+ 20. Kf1 Nxd4+ 21. Kg1 Ne2+ 22. Kf1 Nc3+ 23. Kg1 axb6 24. Qb4 Ra4 25. Qxb6 Nxd1 26. h3 Rxa2 27. Kh2 Nxf2 28. Re1 Rxe1 29. Qd8+ Bf8 30. Nxe1 Bd5 31. Nf3 Ne4 32. Qb8 b5 33. h4 h5 34. Ne5 Kg7 35. Kg1 Bc5+ 36. Kf1 Ng3+ 37. Ke1 Bb4+ 38. Kd1 Bb3+ 39. Kc1 Ne2+ 40. Kb1 Nc3+ 41. Kc1 Rc2# 0-1`,
-  },
-  {
-    title: 'مباراة تكتيكية بتقلبات وأخطاء حادة',
-    desc: 'لتجربة جميع التصنيفات والأخطاء الفادحة',
-    tag: 'تقلبات حادة',
-    pgn: `[Event "Online Rapid"]
-[Date "2026.12.20"]
-[White "Player_A"]
-[Black "Player_B"]
-[WhiteElo "1450"]
-[BlackElo "1430"]
-[Result "1-0"]
-
-1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Nc3 Nxe4 8. O-O Nxc3 9. bxc3 Bxc3 10. Qb3 Bxa1 11. Bxf7+ Kf8 12. Bg5 Ne7 13. Ne5 d5 14. Qf3 Bf5 15. Be6 Ke8 16. Bf7+ Kf8 17. Qxf5 Nxf5 18. Bxd8 Rxd8 19. Rxa1 Nxd4 20. Rd1 c5 21. Bh5 g6 22. Bg4 Kg7 23. Rb1 b6 24. f4 Rhf8 25. g3 h5 26. Bd1 h4 27. Kg2 hxg3 28. hxg3 Nf5 29. Bc2 Ne3+ 30. Kf3 Nxc2 31. Rc1 Nd4+ 32. Ke3 Rde8 33. Kd3 g5 34. Rf1 gxf4 35. gxf4 Rxf4 36. Rxf4 Rxe5 37. Rg4+ Kf6 38. Rg8 Nc6 39. Rc8 Re6 40. Rc7 Re7 41. Rxc6+ Re6 42. Rc7 Re7 43. Rc6+ Kf5 44. Rd6 Ke5 45. Rd8 c4+ 46. Kc3 b5 47. Kb4 a6 48. Kc5 d4 49. Rxd4 Rc7+ 50. Kb6 Kxd4 51. Kxc7 c3 1-0`,
-  },
-];
 
 const CLASSIFICATION_KEYS = [
   'brilliant',
@@ -187,7 +129,13 @@ const els = {
   progressFill: document.getElementById('progressFill'),
   progressMoveInfo: document.getElementById('progressMoveInfo'),
   progressCount: document.getElementById('progressCount'),
-  samplesList: document.getElementById('samplesList'),
+  archive: document.getElementById('archive'),
+  player: document.getElementById('player'),
+  month: document.getElementById('month'),
+  pasteBtn: document.getElementById('pasteBtn'),
+  fileBtn: document.getElementById('fileBtn'),
+  clearBtn: document.getElementById('clearBtn'),
+  cancelBtn: document.getElementById('cancelBtn'),
 
   evalGraph: document.getElementById('evalGraph'),
   evalGraphCursor: document.getElementById('evalGraphCursor'),
@@ -1439,15 +1387,29 @@ function flushProgressUi() {
   }
 }
 
-async function startAnalysis(pgnText) {
-  const pgn = (pgnText ?? els.pgnInput.value).trim();
+function setBusy(busy) {
+  for (const el of [els.pgnInput, els.fileBtn, els.pasteBtn, els.clearBtn, els.analyzeBtn,
+                    ...els.depthGrid.querySelectorAll('button')]) el.disabled = busy;
+  els.cancelBtn.hidden = !busy;
+  els.paneImport.classList.toggle('busy', busy);
+}
+
+async function startAnalysis() {
+  let pgn = els.pgnInput.value.trim();
   hideError();
 
   if (!pgn) {
-    showError('الرجاء لصق نص PGN للمباراة أو اختيار إحدى المباريات الجاهزة.');
+    els.pgnInput.focus();
+    showError('الصق النقلات أو افتح ملف PGN أولًا.');
     return;
   }
 
+  const share = sharedGame(pgn);
+  if (share && !els.player.value.trim()) {
+    els.player.focus();
+    showError('أدخل اسم أحد اللاعبين للبحث عن المباراة أو الصق نص PGN مباشرة.');
+    return;
+  }
   if (state.reviewAbort) {
     state.reviewAbort.abort();
     state.reviewAbort = null;
@@ -1458,7 +1420,8 @@ async function startAnalysis(pgnText) {
   const controller = new AbortController();
   state.reviewAbort = controller;
 
-  els.analyzeBtn.disabled = true;
+  els.pgnInput.blur();
+  setBusy(true);
   els.progressBox.classList.add('visible');
   els.progressFill.style.width = '0%';
   els.progressPct.textContent = '0%';
@@ -1467,6 +1430,21 @@ async function startAnalysis(pgnText) {
   els.progressCount.textContent = '';
 
   try {
+    if (share) {
+      els.progressMoveInfo.textContent = 'البحث في أرشيف Chess.com…';
+      const response = await fetch('/api/import', {
+        method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ link:pgn, player:els.player.value.trim(), month:els.month.value }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      pgn = data.pgn;
+      els.pgnInput.value = pgn;
+      delete els.archive.dataset.game;
+      els.archive.hidden = true;
+      els.progressMoveInfo.textContent = 'قراءة النقلات…';
+    }
     const depth = state.selectedDepth;
     const moves = [];
     const started = performance.now();
@@ -1534,7 +1512,9 @@ async function startAnalysis(pgnText) {
   } finally {
     if (state.reviewAbort === controller) {
       state.reviewAbort = null;
-      els.analyzeBtn.disabled = false;
+      cancelAnimationFrame(progressRafId);
+      progressRafId = pendingProgress = null;
+      setBusy(false);
       els.progressBox.classList.remove('visible');
     }
   }
@@ -1576,6 +1556,9 @@ function hideError() {
 
 // ===== Tabs, Auto-Play (Spacebar) & Keyboard Shortcuts =====
 function switchTab(name) {
+  if (name === 'import') stopAutoPlay();
+  document.body.classList.toggle('importing', name === 'import');
+  document.body.classList.toggle('fresh', !state.reviewData);
   document.body.classList.toggle('reviewing', name === 'review');
   if (name === 'review') document.body.scrollTop = 0;
   els.tabBtns.forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
@@ -1652,30 +1635,47 @@ function initUI() {
     }
   });
 
-  const sFrag = document.createDocumentFragment();
-  for (const s of SAMPLE_GAMES) {
-    const card = document.createElement('div');
-    card.className = 'sample-card';
-    card.innerHTML = `
-      <div>
-        <div class="sample-title">${s.title}</div>
-        <div class="sample-desc">${s.desc}</div>
-      </div>
-      <span class="sample-tag">${s.tag}</span>
-    `;
-    card.addEventListener('click', () => {
-      els.pgnInput.value = s.pgn;
-      startAnalysis(s.pgn);
-    });
-    sFrag.appendChild(card);
+  function inputChanged() {
+    hideError();
+    els.clearBtn.hidden = !els.pgnInput.value;
+    const share = sharedGame(els.pgnInput.value);
+    if (share && share.key !== els.archive.dataset.game) {
+      els.player.value = share.player;
+      els.month.value = new Date().toISOString().slice(0, 7);
+    }
+    els.archive.dataset.game = share?.key || '';
+    els.archive.hidden = !share;
   }
-  els.samplesList.appendChild(sFrag);
+  inputChanged();
+  els.archive.addEventListener('input', hideError);
+  els.pgnInput.addEventListener('input', inputChanged);
+  els.clearBtn.addEventListener('click', () => {
+    els.pgnInput.value = '';
+    inputChanged();
+    els.pgnInput.focus();
+  });
+  els.pasteBtn.addEventListener('click', async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) throw new Error();
+      if (state.reviewAbort) return;
+      els.pgnInput.value = text;
+      inputChanged();
+    } catch {
+      els.pgnInput.focus();
+      showError('تعذّر اللصق التلقائي. اضغط مطوّلًا داخل الحقل واختر «لصق».');
+    }
+  });
+  els.fileBtn.addEventListener('click', () => els.pgnFileInput.click());
+  els.cancelBtn.addEventListener('click', () => state.reviewAbort?.abort());
 
   els.depthGrid.querySelectorAll('.depth-option').forEach((opt) => {
     opt.addEventListener('click', () => {
       els.depthGrid.querySelectorAll('.depth-option').forEach((o) => o.classList.remove('selected'));
       opt.classList.add('selected');
       state.selectedDepth = parseInt(opt.dataset.depth, 10);
+      document.getElementById('depthValue').textContent = state.selectedDepth;
+      document.getElementById('options').open = false;
     });
   });
 
@@ -1697,9 +1697,13 @@ function initUI() {
   els.pgnFileInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     const reader = new FileReader();
+    reader.onerror = () => showError('تعذّرت قراءة الملف. جرّب لصق النقلات.');
     reader.onload = () => {
+      if (state.reviewAbort) return;
       els.pgnInput.value = String(reader.result || '');
+      inputChanged();
     };
     reader.readAsText(file);
   });
@@ -1750,7 +1754,7 @@ function initUI() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (sheet.open || e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input, textarea, select, [contenteditable]')) return;
+    if (els.paneImport.classList.contains('active') || sheet.open || e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input, textarea, select, [contenteditable]')) return;
     if (els.promoOverlay.classList.contains('visible')) {
       if (e.key === 'Escape') els.promoOverlay.classList.remove('visible');
       return;

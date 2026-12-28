@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/review.css" />
 </head>
-<body>
+<body class="importing fresh">
   <header class="topbar">
     <div class="brand">
       <div class="brand-icon" aria-hidden="true">♞</div>
@@ -119,26 +119,27 @@
 
       <!-- TAB 1: IMPORT PGN -->
       <div class="tab-pane active" id="paneImport">
-        <div>
-          <div class="section-label">
-            <span>الصق نص المباراة (<span class="mono" dir="ltr">PGN</span>)</span>
-            <label class="subtle-upload-link" for="pgnFileInput">
-              <span>رفع ملف</span>
-              <span class="mono" dir="ltr">.pgn</span>
-              <input type="file" id="pgnFileInput" accept=".pgn,.txt" hidden />
-            </label>
-          </div>
-          <textarea
-            id="pgnInput" aria-label="نص المباراة PGN"
-            class="pgn-textarea"
-            placeholder="الصق هنا نص الـ PGN من Chess.com أو Lichess، أو النقلات فقط"
-          ></textarea>
+        <div class="import-heading">
+          <h2><label for="pgnInput">أضف مباراتك</label></h2>
+          <p>الصق النقلات أو نص <bdi>PGN</bdi> أو رابط مباراة <bdi>Chess.com</bdi>.</p>
         </div>
-
-        <div>
-          <div class="section-label">
-            <span>عمق التحليل</span>
+        <div class="input-frame">
+          <textarea id="pgnInput" class="pgn-textarea" dir="ltr" spellcheck="false"
+            autocapitalize="off" autocorrect="off" placeholder="1. e4 e5 2. Nf3 Nc6 …"></textarea>
+          <div class="input-actions">
+            <button type="button" id="pasteBtn">لصق</button>
+            <button type="button" id="fileBtn">فتح ملف</button>
+            <input type="file" id="pgnFileInput" accept=".pgn,.txt,application/x-chess-pgn,text/plain" hidden />
+            <button type="button" id="clearBtn" hidden>مسح</button>
           </div>
+        </div>
+        <div id="archive" hidden>
+          <p>للبحث في أرشيف <bdi>Chess.com</bdi> العام، أدخل اسم أحد اللاعبين وشهر انتهاء المباراة.</p>
+          <label>اسم المستخدم<input id="player" dir="ltr" autocapitalize="off" spellcheck="false" maxlength="50"></label>
+          <label>الشهر<input type="month" id="month" dir="ltr" placeholder="YYYY-MM"></label>
+        </div>
+        <details id="options">
+          <summary>عمق التحليل <bdi id="depthValue">16</bdi></summary>
           <div class="depth-grid" id="depthGrid">
             <button type="button" class="depth-option" data-depth="12">
               <div class="depth-name">سريع</div>
@@ -153,17 +154,17 @@
               <div class="depth-sub mono" dir="ltr">D18</div>
             </button>
             <button type="button" class="depth-option" data-depth="20">
-              <div class="depth-name">خارق</div>
+              <div class="depth-name">الأعمق</div>
               <div class="depth-sub mono" dir="ltr">D20</div>
             </button>
           </div>
-        </div>
+        </details>
 
-        <div class="error-box" id="errorBox"></div>
+        <div class="error-box" id="errorBox" role="alert"></div>
 
         <button class="btn-analyze" id="analyzeBtn">
           <svg class="btn-svg" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-          <span>مراجعة المباراة الآن</span>
+          <span>ابدأ المراجعة</span>
         </button>
 
         <!-- Progress Panel -->
@@ -181,13 +182,7 @@
           </div>
         </div>
 
-        <!-- Sample Famous Games -->
-        <div>
-          <div class="section-label">
-            <span>مباريات شهيرة للتجربة:</span>
-          </div>
-          <div class="samples-list" id="samplesList"></div>
-        </div>
+        <button id="cancelBtn" type="button" hidden>إلغاء التحليل</button>
       </div>
 
       <!-- TAB 2: SUMMARY (GAME REVIEW REPORT) -->

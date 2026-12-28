@@ -29,7 +29,7 @@ echo 'efca1c60ec11fd9628425f3ee40644ad1618535ddf881c16385a86f7fc9e0983  stockfis
 # caller credentials, local development dependencies or deployment tooling.
 mkdir -p app/bin
 cp -R source/public app/
-cp source/{package.json,package-lock.json,server.js,engine.js,classifier.js,openings.js,pgn.js,verification.js} app/
+cp source/{package.json,package-lock.json,server.js,engine.js,classifier.js,openings.js,chesscom.js,pgn.js,verification.js} app/
 tar -xOf stockfish.tar stockfish/stockfish-ubuntu-x86-64 >app/bin/stockfish
 cd app
 chmod 755 bin/stockfish

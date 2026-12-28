@@ -3,6 +3,7 @@ const path = require('path');
 const { Chess } = require('chess.js');
 const { verifyDecision, auditDecision } = require('./verification');
 const { parsePgnInput } = require('./pgn');
+const { importGame } = require('./chesscom');
 const { StockfishEngine } = require('./engine');
 const {
   classifyMove,
@@ -63,6 +64,23 @@ function positionAt(parsed, index) {
   return start === index ? base : base + ' moves ' +
     parsed.plies.slice(start, index).map(p => p.move.lan).join(' ');
 }
+
+let importing = false;
+app.post('/api/import', async (req, res) => {
+  if (importing) return res.status(429).json({ error: 'أرشيف المباريات مشغول. أعد المحاولة بعد لحظات.' });
+  importing = true;
+  const controller = new AbortController();
+  res.on('close', () => controller.abort());
+  try {
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
+    const pgn = await importGame(req.body || {}, signal);
+    res.json({ pgn });
+  } catch (err) {
+    if (!controller.signal.aborted) res.status(400).json({ error: err.message });
+  } finally {
+    importing = false;
+  }
+});
 
 app.post('/api/review', async (req, res) => {
   const { pgn, depth: requestedDepth = 16 } = req.body || {};

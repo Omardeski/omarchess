@@ -6,7 +6,15 @@ const { Chess, DEFAULT_POSITION } = require('chess.js');
 function normalizePgnText(raw) {
   const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
   const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
-  let text = String(raw || '')
+  let source = String(raw || '').trim();
+  // A copied JSON string may contain escaped quotes and literal line breaks.
+  if (source.startsWith('"') && source.endsWith('"')) {
+    try { source = JSON.parse(source); } catch { /* plain quoted PGN */ }
+  }
+  let text = source
+    .replace(/^\x60{3}(?:pgn)?([\s\S]*)\x60{3}$/i, '$1')
+    .replace(/\\(?:r\\)?n(?=\s*(?:\[|\d+\.|\\n))/g, '\n')
+    .replace(/[\u2028\u2029]/g, '\n')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     // Strip BOM, bidi control chars, zero-width spaces
@@ -29,6 +37,7 @@ function normalizePgnText(raw) {
     // Convert Arabic/Persian digits to ASCII
     .replace(/[٠-٩]/g, (d) => String(arabicDigits.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String(persianDigits.indexOf(d)))
+    .replace(/[．۔]/g, '.').replace(/،/g, ' ')
     .replace(/…/g, '...').replace(/[\uFE0E\uFE0F]/g, '')
     .trim();
 
@@ -39,7 +48,11 @@ function normalizePgnText(raw) {
   ) {
     text = text.slice(1, -1).trim();
   }
-  return text;
+  // Strip only recognizable share captions and stand-alone game links.
+  return text
+    .replace(/^(?:Check out this (?:#?chess )?game|شاهد هذه المباراة|تحقق من مباراة)[^\n\[]*?chess\.com[^\s\[]*[ \t]*(?=\n|\[Event)/i, '')
+    .replace(/^[ \t]*(?:PGN\s*:?|https?:\/\/(?:www\.)?chess\.com\/(?:analysis\/)?(?:game\/(?:live|daily)|(?:live|daily)\/game)\/[^\s]+)[ \t]*$/gim, '')
+    .trim();
 }
 
 // Scan in source order. Parentheses and apparent tags in comments have no meaning.
@@ -113,7 +126,15 @@ function parsePgnInput(raw) {
   }
   const plies = [];
   let result;
-  for (const rawToken of tokens) {
+  const san = /(?:[KQRBN]?[a-h1-8]?x?[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?/.source;
+  const joined = new RegExp('^(' + san + ')(' + san + ')$');
+  // Clipboard move lists can put each piece icon and its destination in separate cells.
+  for (let i = 0; i < tokens.length; i++) {
+    let rawToken = tokens[i];
+    if (/^(?:\d+\.+)?[KQRBN]$/.test(rawToken) && /^[a-h1-8]?x?[a-h][1-8][+#?!]*$/.test(tokens[i+1])) {
+      rawToken += tokens[++i];
+    }
+    if (/^(?:\d+:)?\d{1,2}:[0-5]\d(?:[.,]\d+)?$/.test(rawToken)) continue;
     const token = rawToken.replace(/^\d*\.+/, '')
       .replace(/[!?‼⁇⁈⁉±∓∞⩲⩱⌓□↑→⇆,]+/g, '')
       .replace(/(?:\+\-|\-\+|\+=|=\+|=)$/, '')
@@ -133,12 +154,25 @@ function parsePgnInput(raw) {
       if (token === '--') throw new Error();
       move = chess.move(token);
     } catch {
-      const label = chess.moveNumber() + (chess.turn() === 'w' ? '.' : '...');
-      throw new Error(`تعذّرت قراءة النقلة ⁦${label} ${rawToken.slice(0,60)}⁩. راجع نص المباراة.`);
+      // Try a joined white/black SAN pair only after legal coordinate notation
+      // (e.g. e2e4) has had precedence. Both halves must replay successfully.
+      const pair = token.match(joined);
+      if (pair) {
+        try {
+          move = chess.move(pair[1]);
+          tokens[i] = pair[2];
+          i--;
+        } catch { /* report the original token below */ }
+      }
+      if (!move) {
+        const label = chess.moveNumber() + (chess.turn() === 'w' ? '.' : '...');
+        throw new Error(`تعذّرت قراءة النقلة ⁦${label} ${rawToken.slice(0,60)}⁩. راجع نص المباراة.`);
+      }
     }
     plies.push({ move, fenBefore, fenAfter: chess.fen(), legalMovesBefore,
       isCheckmate: chess.isCheckmate(), isStalemate: chess.isStalemate() });
   }
+  if (!plies.length && headers.Site && result) throw new Error('سجل المباراة يحتوي على نتيجة فقط دون نقلات.');
   if (!plies.length) throw new Error('لم أجد نقلات صالحة في نص المباراة.');
   const last = plies.at(-1);
   // A claimable draw does not stop play unless the game actually ends there.
