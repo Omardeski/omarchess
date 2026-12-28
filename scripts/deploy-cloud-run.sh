@@ -10,7 +10,7 @@ project=mimetic-pipe-s2b0k
 region=europe-west2
 service=chess-review
 site=https://omarchess.cloud.run
-revision=1adfcf659d7dec1bd342939be0811705ac5457f9
+revision=30e30964ea8fb813b2699e84b187995e6fac6989
 target=("--project=$project" "--region=$region")
 if [[ $publish == yes ]]; then
   previous=$(gcloud run services describe "$service" "${target[@]}" --format='value(status.latestReadyRevisionName)')
