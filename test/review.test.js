@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync, existsSync } = require('node:fs');
+const { existsSync } = require('node:fs');
 const { Chess, DEFAULT_POSITION } = require('chess.js');
 const { parsePgnInput } = require('../pgn');
 const { classifyMove } = require('../classifier');
@@ -8,10 +8,10 @@ const { StockfishEngine } = require('../engine');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 
-const samples = [...readFileSync('public/app.js', 'utf8').matchAll(/pgn: `([^`]+)`/g)].map(m => m[1]);
+const samples = require('./games.json');
 const sans = pgn => parsePgnInput(pgn).plies.map(p => p.move.san);
 
-test('all bundled games and ECO sequences replay legally', () => {
+test('all test fixtures and ECO sequences replay legally', () => {
   assert.deepEqual(samples.map(pgn => sans(pgn).length), [87, 33, 82, 102]);
   for (const { moves } of require('../openings').OPENINGS) {
     assert.equal(sans(moves).length, moves.split(' ').length);

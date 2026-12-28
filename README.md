@@ -20,6 +20,14 @@ server uses port 8080 by default. Cloud Run sets PORT and K_SERVICE. It runs
 `node server.js`, listens on all interfaces, and shares one single-threaded UCI
 process between review and exploration.
 
+## Import
+
+Paste a PGN or a move list, or open a local text file. Pasting a single
+Chess.com game link reveals the player and month fields. The server looks up
+the exact game in that player's public UTC month archive on submission.
+Private, unpublished or unavailable archives require the actual PGN.
+The browser reuses the returned PGN for all analysis segments.
+
 ## Review
 
 - POST JSON with `pgn` and `depth` (10–22, default 16) to `/api/review`.
