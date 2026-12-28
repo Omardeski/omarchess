@@ -1,0 +1,153 @@
+/* Only the completed review uses a viewport-sized layout. */
+.reviewing {
+  --gold: #efbf85;
+  --accent-green: var(--gold);
+  --accent-green-hover: #ffcf98;
+  --text-muted: #beb3a7;
+  --player: 48px;
+  --rail: 18px;
+  --screen: 100vh;
+  --screen: 100dvh;
+  --room: calc(var(--screen) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  background: #161412;
+  height: var(--screen);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  position: relative;
+}
+.reviewing button { touch-action: manipulation; }
+.reviewing .brand { display:none }
+.reviewing .topbar {
+  position:absolute; top:env(safe-area-inset-top); left:env(safe-area-inset-left);
+  background:none; border:0; padding:0; min-height:44px;
+}
+.reviewing .topbar-actions { gap:0 }
+.reviewing .ghost-icon-btn { width:42px; height:44px }
+.reviewing .workspace {
+  display:flex; flex-direction:column; align-items:stretch; gap:0; padding:0;
+  height:100%; max-width:680px;
+}
+.reviewing .board-stage { margin-top:44px }
+.reviewing .stage-inner {
+  position:relative; gap:0;
+  max-width:calc(var(--room) - 2 * var(--player) - 302px + var(--rail));
+}
+.reviewing .player-bar {
+  height:var(--player); background:none; border:none; padding:0 12px;
+}
+.reviewing .player-meta { flex-direction:row; align-items:center; gap:8px }
+.reviewing .player-name-row { min-width:0 }
+.reviewing .captured-row { white-space:nowrap; font-size:11px; gap:0 }
+.reviewing .player-acc-chip { background:none; border:none; color:#f2d6b5; padding:0 }
+.reviewing .board-row { gap:3px }
+.reviewing :is(.board-frame,.board-container,.eval-bar-wrap) {
+  padding:0; border:0; border-radius:3px; box-shadow:none;
+}
+.reviewing .eval-bar-wrap { width:calc(var(--rail) - 3px); background:#413931 }
+.reviewing .eval-label { writing-mode:vertical-rl; width:100%; line-height:calc(var(--rail) - 3px) }
+.reviewing .mode-banner.visible {
+  position:absolute; inset:0 0 auto; height:var(--player); z-index:5; background:#393126;
+}
+.reviewing .sidebar {
+  flex:1; min-height:0; max-height:none; border:none; border-radius:0;
+  box-shadow:none; background:#211e1b;
+}
+.reviewing .tabs {
+  position:absolute; inset:env(safe-area-inset-top) env(safe-area-inset-right) auto calc(84px + env(safe-area-inset-left));
+  height:44px; background:none;
+}
+.reviewing .tab-btn { padding:0; font-size:12px }
+.reviewing .tab-btn.active { color:var(--gold); background:none }
+.reviewing #paneReview { padding:0; gap:0; min-height:0 }
+.reviewing .coach-card {
+  flex:1; min-height:0; padding:12px 16px 0; border:none; background:none; gap:6px;
+  overflow:auto;
+}
+.reviewing .coach-top { gap:9px }
+.reviewing .coach-badge-img { width:32px; height:32px; box-shadow:none }
+.reviewing .coach-move-title { font-size:16px }
+.reviewing #coachTitle { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.reviewing #coachTitle .mono { color:var(--gold); font-size:17px }
+.reviewing .coach-acc-pill { margin-inline-start:auto }
+.reviewing .coach-comment {
+  background:none; padding:0; font-size:15px; line-height:1.7; color:#f0e9df;
+  flex-shrink:0;
+}
+.reviewing .coach-actions:empty { display:none }
+.reviewing .coach-btn.primary { color:#211a12; background:var(--gold) }
+#showLines {
+  display:flex; align-items:center; gap:6px; height:42px; padding:0 14px;
+  font:700 13px Cairo,sans-serif; color:var(--gold); background:none; border:none; cursor:pointer;
+}
+#showLines svg:last-child { margin-inline-start:auto }
+#analysisSheet {
+  width:min(100%,500px); max-width:100%; max-height:78dvh; margin:auto auto 0;
+  padding:0 18px calc(22px + env(safe-area-inset-bottom)); background:#25211e; color:#f8eee2;
+  border:0; border-radius:22px 22px 0 0; overscroll-behavior:contain;
+}
+#analysisSheet::backdrop { background:#090603a8 }
+#analysisSheet form { display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; background:inherit; z-index:1 }
+#analysisSheet button { width:44px; height:48px; background:none; border:0; color:inherit; font-size:26px; cursor:pointer }
+#analysisSheet > div { margin-top:12px }
+.reviewing #movesList {
+  display:flex; flex:0 0 50px; min-height:0; overflow:auto hidden; scrollbar-width:none;
+  border:0; border-radius:0; background:#191715; padding:4px; align-items:stretch;
+}
+.reviewing .move-pair { display:flex; flex:none; background:none; border:none }
+.reviewing .move-num { padding:0 7px; background:none }
+.reviewing .move-cell { padding:0 9px; flex-wrap:nowrap; border-radius:9px; font-size:14px }
+.reviewing .move-acc-mini { display:none }
+.reviewing .move-cell.active { color:#ffdaac; background:#54402d }
+.reviewing .review-dock {
+  order:1; padding:9px 8px; gap:4px; border:none; background:#191715;
+}
+.reviewing .review-dock button { height:48px; min-width:44px; border:none; box-shadow:none; border-radius:13px }
+.reviewing .dock-icon-btn { background:none }
+.reviewing .dock-step-btn { padding:0; gap:4px }
+.reviewing .dock-step-btn.next { color:#281a0c }
+@media(max-width:360px), (max-height:700px) {
+  .reviewing { --player:34px }
+  .reviewing .tab-btn svg,.reviewing .coach-acc-pill span:first-child { display:none }
+  .reviewing .player-avatar { width:23px; height:23px }
+  .reviewing .stage-inner { max-width:calc(var(--room) - 292px) }
+  .reviewing .coach-card { padding:5px 9px 0; gap:2px }
+  .reviewing .coach-badge-img { width:25px; height:25px }
+  .reviewing .coach-move-title,.reviewing #coachTitle .mono { font-size:13px }
+  .reviewing #coachSub { display:none }
+  .reviewing .coach-comment { font-size:13px; line-height:1.5 }
+  .reviewing .review-dock { padding:4px }
+  .reviewing .review-dock button { height:44px }
+  .reviewing #movesList { flex-basis:44px; padding:2px }
+  .reviewing #showLines { height:33px; font-size:12px }
+  .reviewing .dock-step-btn { font-size:12px }
+}
+@media(min-width:900px), (orientation:landscape) and (max-height:700px) {
+  .reviewing .workspace {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(290px,39%);
+    max-width:min(1220px,calc(var(--room) + 440px)); gap:24px; align-items:center; padding:12px 20px;
+  }
+  .reviewing .board-stage { margin:0 }
+  .reviewing .stage-inner { max-width:calc(var(--room) - 2 * var(--player) - 6px) }
+  .reviewing .sidebar { position:relative; height:100%; border-radius:18px; padding-top:48px }
+  .reviewing .tabs { inset:0 0 auto 84px }
+  .reviewing .topbar { top:12px; left:max(20px, calc((100% - min(1220px, var(--room) + 440px)) / 2 + 20px)) }
+  .reviewing #analysisSheet { margin:auto; border-radius:20px }
+}
+@media(min-width:900px) and (min-height:610px) {
+  .reviewing .coach-card { flex:0 0 194px; padding:20px 22px 0; gap:14px }
+  .reviewing #movesList { display:block; flex:1; overflow:hidden auto; max-height:none; padding:8px }
+  .reviewing .move-pair { display:grid; height:43px }
+  .reviewing .move-acc-mini { display:inline }
+  .reviewing .move-pair:nth-child(even) { background:#ffffff04 }
+  .reviewing #showLines { padding:0 22px }
+}
+@media(orientation:landscape) and (max-height:500px) {
+  .reviewing .workspace { gap:6px; padding:0; grid-template-columns:minmax(0,1fr) minmax(280px,49%) }
+  .reviewing .topbar { top:env(safe-area-inset-top); left:env(safe-area-inset-left) }
+  .reviewing .stage-inner { max-width:calc(var(--room) - 50px) }
+}
+#sheetMeta { font-size:13px; color:var(--text-muted) }
+.reviewing .coach-card > * { flex-shrink:0 }
+@media (prefers-reduced-motion:no-preference) {
+  #analysisSheet[open] { animation:reveal-lines 160ms ease-out }
+  @keyframes reveal-lines { from { opacity:0; transform:translateY(16px) } }
+}

@@ -1029,7 +1029,7 @@ function renderCoachForMove(m) {
   els.coachBadgeImg.alt = m.badge.labelAr;
 
   const moveLabel = `${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san}`;
-  els.coachTitle.innerHTML = `<span class="mono" dir="ltr">${moveLabel}</span> <span>— ${m.badge.labelAr}</span>`;
+  els.coachTitle.innerHTML = `<span class="mono" dir="ltr">${moveLabel}</span> <span>${m.badge.labelAr}</span>`;
 
   els.coachAccPill.style.display = 'inline-flex';
   els.coachAccPill.innerHTML = `<span>دقة</span> <span class="mono" dir="ltr">${m.accuracy}%</span>`;
@@ -1061,7 +1061,9 @@ function renderCoachForMove(m) {
   if (m.verificationDepth) {
     els.coachSub.append(` • تدقيق ⁦D${m.verificationDepth}⁩`);
   }
-  els.coachComment.textContent = m.commentAr;
+  els.coachComment.textContent = m.commentAr.replace(/[a-zA-Z0-9][a-zA-Z0-9.+#=!?-]*/g, '\u2066$&\u2069');
+  els.coachComment.scrollTop = 0;
+  els.coachComment.parentElement.scrollTop = 0;
 
   els.coachActions.innerHTML = '';
 
@@ -1130,6 +1132,7 @@ function renderEngineLines(lines, depth, title = 'خطوط Stockfish 16') {
     });
     row.addEventListener('click', () => {
       if (line.moveUci && line.moveUci.length >= 4) {
+        document.getElementById('analysisSheet').close();
         executeInteractiveMove(line.moveUci.slice(0, 2), line.moveUci.slice(2, 4), line.moveUci[4]);
       }
     });
@@ -1188,17 +1191,23 @@ function createMoveCell(m) {
 function highlightActiveMoveInList() {
   if (state.activeMoveCell) {
     state.activeMoveCell.classList.remove('active');
+    state.activeMoveCell.removeAttribute('aria-current');
     state.activeMoveCell = null;
   }
   const nextCell = state.moveCellMap.get(state.currentPly);
-  if (!nextCell) els.movesList.scrollTop = 0;
+  if (!nextCell) els.movesList.scrollTo(0, 0);
   if (nextCell) {
     nextCell.classList.add('active');
+    nextCell.setAttribute("aria-current", "step");
     state.activeMoveCell = nextCell;
     const box = els.movesList;
     if (box.clientHeight > 0) {
       const boxRect = box.getBoundingClientRect();
       const cellRect = nextCell.getBoundingClientRect();
+      if (box.scrollWidth > box.clientWidth && getComputedStyle(box).display === 'flex') {
+        box.scrollLeft += cellRect.left - boxRect.left + (cellRect.width - box.clientWidth) / 2;
+        return;
+      }
       const relTop = cellRect.top - boxRect.top + box.scrollTop;
       const relBottom = relTop + cellRect.height;
       if (relTop < box.scrollTop) {
@@ -1567,6 +1576,8 @@ function hideError() {
 
 // ===== Tabs, Auto-Play (Spacebar) & Keyboard Shortcuts =====
 function switchTab(name) {
+  document.body.classList.toggle('reviewing', name === 'review');
+  if (name === 'review') document.body.scrollTop = 0;
   els.tabBtns.forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   els.paneImport.classList.toggle('active', name === 'import');
   els.paneSummary.classList.toggle('active', name === 'summary');
@@ -1612,6 +1623,24 @@ function stopAutoPlay() {
 
 // ===== Event Wiring =====
 function initUI() {
+  const sheet = document.getElementById('analysisSheet');
+  sheet.addEventListener('close', () => {
+    state.hoverArrowUci = null;
+    renderArrows();
+  });
+  document.getElementById('showLines').addEventListener('click', () => {
+    stopAutoPlay();
+    document.getElementById("sheetMeta").replaceChildren(...Array.from(els.coachSub.childNodes, node => node.cloneNode(true)));
+    document.getElementById('fullComment').textContent = els.coachComment.textContent;
+    sheet.showModal();
+    sheet.scrollTop = 0;
+  });
+  sheet.addEventListener('click', event => {
+    if (event.target === sheet && event.clientY < sheet.getBoundingClientRect().top) sheet.close();
+  });
+  new ResizeObserver(() => {
+    if (els.paneReview.classList.contains('active')) highlightActiveMoveInList();
+  }).observe(els.movesList);
   initBoardDom();
   els.coachBadgeImg.src = BADGE_DATA_URIS.best;
 
@@ -1721,7 +1750,7 @@ function initUI() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input, textarea, select, [contenteditable]')) return;
+    if (sheet.open || e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input, textarea, select, [contenteditable]')) return;
     if (els.promoOverlay.classList.contains('visible')) {
       if (e.key === 'Escape') els.promoOverlay.classList.remove('visible');
       return;
