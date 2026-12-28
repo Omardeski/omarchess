@@ -49,3 +49,29 @@ qualify as brilliant. The opening book in `openings.js` is finite.
 `public/summary.mjs` averages volatility-weighted and harmonic accuracy.
 These are project-specific estimates. Ratings, accuracy and classifications
 can differ from Chess.com and depend on search depth.
+
+### Tactical verification
+
+`verification.js` rechecks critical decisions with two variations at the
+same root and depth. The target is one extra ply for routine comparisons
+and two for tactical ones, capped at depth 22. A restricted search compares
+the move played with the original recommendation. If the ranking reverses,
+an unrestricted search checks all legal moves. Restricted searches have
+separate cache entries and cannot establish uniqueness.
+
+- Great requires an unrestricted gap of at least 20 percentage points and
+  a second choice below 65%. Forced moves and routine recaptures are excluded.
+- Brilliant requires evidence of an accepted sacrifice in the engine line.
+  Legal recaptures on the same square are searched up to 64 nodes. Unclear
+  exchanges and declined sacrifices receive no sacrifice bonus.
+- The report separates the raw loss estimate from the loss used for scoring.
+  The board shows the position evaluation. Verification depth in the coach
+  card refers to the decision at the preceding position.
+- Forced replies remain in the move list but do not enter aggregate accuracy.
+  Book moves carry 35% of normal weight. A dash means there were no decisions
+  to score or fewer than eight non-book decisions for the rating estimate.
+- Endgame starts when remaining material on both sides totals at most six
+  phase units (queen 4, rook 2, minor piece 1).
+
+These thresholds are heuristics. The extra searches increase CPU time,
+particularly in tactical games. No client-side engine is required.

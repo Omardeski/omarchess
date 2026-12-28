@@ -3,7 +3,7 @@
  * Prevents inflated scores when a player plays trivial book moves then hangs a queen.
  */
 function calcCalibratedAccuracy(sideMoves, allMoves) {
-  if (sideMoves.length === 0) return 0;
+  if (sideMoves.length === 0) return null;
 
   // Build win-probability array across the full game to compute local position volatility
   const winSeries = [allMoves[0].whiteBeforePct, ...allMoves.map((m) => m.whiteWinPct)];
@@ -12,6 +12,7 @@ function calcCalibratedAccuracy(sideMoves, allMoves) {
   let weightedSum = 0;
   let weightTotal = 0;
   let harmonicDenom = 0;
+  let decisionWeight = 0;
 
   for (const m of sideMoves) {
     const idx = m.ply; // 1..N
@@ -23,16 +24,18 @@ function calcCalibratedAccuracy(sideMoves, allMoves) {
     const stdDev = Math.sqrt(variance);
 
     // Sharp/tactical moves carry higher weight (clamped to [0.5, 12])
-    const weight = Math.max(0.5, Math.min(12, stdDev));
+    const importance = m.classification === 'book' ? 0.35 : 1;
+    const weight = importance * Math.max(0.5, Math.min(12, stdDev));
     weightedSum += m.accuracy * weight;
     weightTotal += weight;
 
     // Harmonic mean penalizes blunders realistically (floor 1 instead of 12)
-    harmonicDenom += 1 / Math.max(1, m.accuracy);
+    harmonicDenom += importance / Math.max(1, m.accuracy);
+    decisionWeight += importance;
   }
 
   const volatilityMean = weightTotal > 0 ? weightedSum / weightTotal : 0;
-  const harmonicMean = sideMoves.length / harmonicDenom;
+  const harmonicMean = decisionWeight / harmonicDenom;
   const finalAcc = (volatilityMean + harmonicMean) / 2;
 
   return Math.round(Math.max(0, Math.min(100, finalAcc)) * 10) / 10;
@@ -59,10 +62,11 @@ export function buildGameSummary(analyzedMoves, headers, opening) {
 
   for (const m of analyzedMoves) {
     stats[m.color].counts[m.classification] = (stats[m.color].counts[m.classification] || 0) + 1;
-    stats[m.color].moves.push(m);
+    if (!m.forced) stats[m.color].moves.push(m);
   }
 
   function calcEstimatedRating(accuracy, moves, headerElo) {
+    if (moves.filter(m => m.classification !== 'book').length < 8) return null;
     const avgCpLoss =
       moves.length > 0
         ? moves.reduce((s, m) => s + Math.min(350, m.cpLoss), 0) / moves.length
@@ -77,9 +81,15 @@ export function buildGameSummary(analyzedMoves, headers, opening) {
   }
 
   function calcPhases(moves) {
-    const totalPlies = analyzedMoves.length;
-    const openingEnd = Math.min(20, Math.max(opening.bookPlies + 4, 14));
-    const endgameStart = Math.max(openingEnd + 6, Math.floor(totalPlies * 0.72));
+    // Material phase: each side starts with 12 units (Q=4, R=2, minor=1).
+    const endgame = analyzedMoves.find(m => {
+      const pieces = m.fenBefore.split(' ')[0].toLowerCase();
+      const units = { q: 4, r: 2, b: 1, n: 1 };
+      return [...pieces].reduce((sum, piece) => sum + (units[piece] || 0), 0) <= 6;
+    });
+    const endgameStart = endgame ? endgame.ply - 1 : analyzedMoves.length;
+    const openingEnd = opening.name === 'FEN' ? 0 :
+      Math.min(endgameStart, 20, Math.max(opening.bookPlies + 4, 14));
 
     const openingMoves = moves.filter((m) => m.ply <= openingEnd);
     const middleMoves = moves.filter((m) => m.ply > openingEnd && m.ply <= endgameStart);

@@ -178,281 +178,120 @@ function pvUciToSan(fen, pvUci, maxMoves = 6) {
   return sans;
 }
 
-/**
- * Sacrifice heuristic:
- * True ONLY if the mover offers a genuine net material sacrifice (>= 2 pawns)
- * of a non-pawn piece (N/B/R/Q) where opponent's best/legal capture wins real material
- * and the mover isn't just making an equal trade or escaping a trapped piece trivially.
- */
-function isGenuinePieceSacrifice(fenBefore, fenAfter, move, pvAfterUci) {
+// Follow legal captures on the capture square, including pinned defenders,
+// x-rays and promotion. Either player may stop exchanging. A bounded budget
+// returns unknown on unusually complex trees rather than asserting a sacrifice.
+function exchangeEvidence(fenBefore, fenAfter, move, reply) {
+  if (!reply) return null;
+  const board = new Chess(fenAfter);
+  let capture;
   try {
-    const pieceVal = PIECE_VALUES[move.piece] || 0;
-    if (pieceVal < 3) return false;
-
-    const capturedVal = move.captured ? PIECE_VALUES[move.captured] || 0 : 0;
-    // Capturing equal or greater value is a trade/capture, not a sacrifice
-    if (capturedVal >= pieceVal) return false;
-
-    const chessAfter = new Chess(fenAfter);
-    const legalReplies = chessAfter.moves({ verbose: true });
-    const capturesOnDest = legalReplies.filter((r) => r.to === move.to);
-    if (capturesOnDest.length === 0) return false;
-
-    // Evaluate whether taking our moved piece leaves us down >= 2 pawns after best immediate recapture
-    const candidateCapture =
-      pvAfterUci && pvAfterUci[0] && pvAfterUci[0].slice(2, 4) === move.to
-        ? capturesOnDest.find(
-            (r) => r.from === pvAfterUci[0].slice(0, 2) && r.to === pvAfterUci[0].slice(2, 4)
-          ) || capturesOnDest[0]
-        : capturesOnDest[0];
-
-    const sim = new Chess(fenAfter);
-    const cap = sim.move(candidateCapture);
-    if (!cap) return false;
-
-    const matBefore = getMaterial(fenBefore);
-    const matAfterCap = getMaterial(sim.fen());
-    const mover = move.color;
-    const netDiffAfterCap =
-      mover === 'w'
-        ? (matAfterCap.w - matAfterCap.b) - (matBefore.w - matBefore.b)
-        : (matAfterCap.b - matAfterCap.w) - (matBefore.b - matBefore.w);
-
-    if (netDiffAfterCap > -2) return false;
-
-    // Check if an immediate recapture on move.to restores material balance
-    const recaps = sim.moves({ verbose: true }).filter((m) => m.to === move.to);
-    if (recaps.length === 0) return true;
-
-    // Even with a recapture, if we still end down >= 2 pawns (e.g. exchange sacrifice Rxe6 fxe6 or Q sac)
-    const attackerVal = PIECE_VALUES[cap.piece] || 0;
-    if (pieceVal - capturedVal - attackerVal >= 2) return true;
-
-    return false;
-  } catch (_) {
-    return false;
+    capture = board.move({ from: reply.slice(0,2), to: reply.slice(2,4), promotion: reply[4] });
+  } catch { return null; }
+  if (!capture.captured || PIECE_VALUES[capture.captured] < 3) return null;
+  const sign = move.color === 'w' ? 1 : -1;
+  const start = getMaterial(fenBefore).diff;
+  let budget = 64;
+  function exchange() {
+    if (--budget < 0) return NaN;
+    const own = board.turn() === move.color;
+    const score = sign * (getMaterial(board.fen()).diff - start);
+    const choices = board.moves({ verbose: true });
+    const recaps = choices.filter(m => m.to === capture.to && m.captured);
+    if (!recaps.length) return score;
+    let value = recaps.length === choices.length ? (own ? -Infinity : Infinity) : score;
+    for (const m of recaps) {
+      board.move(m);
+      const next = exchange();
+      board.undo();
+      if (!Number.isFinite(next)) return NaN;
+      value = own ? Math.max(value, next) : Math.min(value, next);
+    }
+    return value;
   }
+  const loss = -exchange();
+  if (!(loss >= 2)) return null;
+  return { loss, reply: capture.san, offered: capture.to === move.to };
 }
 
-/**
- * Check if the move is a trivial obvious recapture (e.g. opponent just took our queen/rook and we take back)
- */
-function isTrivialRecapture(move, prevMove) {
-  if (!move.captured || !prevMove) return false;
-  if (move.to !== prevMove.to) return false;
-  return Boolean(prevMove.captured && PIECE_VALUES[move.captured] >= PIECE_VALUES[prevMove.captured]);
-}
-
-/**
- * Detect if the player simply hung their moved piece (Queen/Rook/Bishop/Knight) for free
- * (opponent's best reply captures it on move.to for net material loss >= 3 pawns).
- */
-function getDirectHangingLoss(fenBefore, fenAfter, move, pvAfterUci) {
-  try {
-    if (!pvAfterUci || pvAfterUci.length === 0) return 0;
-    const replyUci = pvAfterUci[0];
-    if (!replyUci) return 0;
-
-    const sim = new Chess(fenAfter);
-    const cap = sim.move({
-      from: replyUci.slice(0, 2),
-      to: replyUci.slice(2, 4),
-      promotion: replyUci[4],
-    });
-    if (!cap?.captured || PIECE_VALUES[cap.captured] < 3) return 0;
-
-    const matBefore = getMaterial(fenBefore);
-    const matAfterCap = getMaterial(sim.fen());
-    const mover = move.color;
-    const netDiff =
-      mover === 'w'
-        ? (matAfterCap.w - matAfterCap.b) - (matBefore.w - matBefore.b)
-        : (matAfterCap.b - matAfterCap.w) - (matBefore.b - matBefore.w);
-    if (netDiff >= -2) return 0;
-
-    // Check if mover has an immediate recapture on move.to that wins back the capturing piece
-    const recaps = sim.moves({ verbose: true }).filter((m) => m.to === cap.to);
-    const recapVal = recaps.length > 0 ? PIECE_VALUES[cap.piece] || 0 : 0;
-    const netLoss = Math.abs(netDiff) - recapVal;
-    return Math.max(0, netLoss);
-  } catch (_) {
-    return 0;
-  }
-}
-
-/**
- * Classify a single move using estimated win-probability loss
- * and accurate Great (!), Brilliant (!!), and Miss (✕) criteria.
- */
 function classifyMove({
-  plyIndex,
-  move,
-  prevMove = null,
-  prevMoveClassification = null,
-  fenBefore,
-  fenAfter,
-  legalMovesBefore = 20,
-  evalBefore,
-  evalAfter,
-  openingBookPlies,
-  isCheckmate,
-  isStalemate,
-  isDraw = false,
+  plyIndex, move, prevMove = null, prevMoveClassification = null,
+  fenBefore, fenAfter, legalMovesBefore = 20, evalBefore, evalAfter,
+  openingBookPlies = 0, isCheckmate, isStalemate, isDraw = false, verification = null,
 }) {
   const mover = move.color;
+  const sign = mover === 'w' ? 1 : -1;
   const playedUci = move.from + move.to + (move.promotion || '');
+  const original = evalBefore.lines[0];
+  const after = isCheckmate ? { scoreType: 'mate', score: sign }
+    : isDraw || isStalemate ? { scoreType: 'cp', score: 0 } : evalAfter.lines[0];
+  if (!original || !after) throw new Error('تقييم الموقف مفقود.');
+  const { scoreType: afterScoreType, score: afterScore } = after;
+  const bestLine = verification?.lines[0] ?? original;
+  const second = verification?.full ? verification.lines[1] : null;
+  const played = verification?.playedLine ?? after;
+  const chance = line => moverWinProbability(line.scoreType, line.score, mover);
+  const cp = line => sign * (line.scoreType === 'mate' ? Math.sign(line.score) * 10000 : line.score);
+  const winningMate = line => line.scoreType === 'mate' && cp(line) > 0;
+  const losingMate = line => line.scoreType === 'mate' && cp(line) < 0;
+  const forced = legalMovesBefore === 1;
+  const best = forced || isCheckmate || bestLine.moveUci === playedUci;
+  const winBefore = chance(bestLine);
+  const winAfter = chance(played);
+  const wasForcedMateForMover = winningMate(bestLine);
+  const keepsMate = winningMate(played);
+  const missedMate = !best && wasForcedMateForMover && !keepsMate;
+  const allowedForcedMate = !best && !losingMate(bestLine) && losingMate(played);
+  const cpLoss = best || (keepsMate && wasForcedMateForMover) ? 0 :
+    Math.min(1200, Math.max(0, cp(bestLine) - cp(played)));
+  const rawLoss = best ? 0 : Math.max(0, winBefore - winAfter);
+  const gap = second ? Math.max(0, winBefore - chance(second)) : 0;
+  const reply = verification?.playedLine?.pvUci?.[1] ?? after.pvUci?.[0];
+  const exchange = (!best || verification?.full) && !isCheckmate
+    ? exchangeEvidence(fenBefore, fenAfter, move, reply) : null;
+  const recapture = Boolean(prevMove?.captured && move.captured && move.to === prevMove.to &&
+    PIECE_VALUES[move.captured] >= PIECE_VALUES[prevMove.captured]);
+  const hangingLoss = !best && !keepsMate && !losingMate(bestLine) && cpLoss >= 100
+    ? exchange?.loss ?? 0 : 0;
 
-  const bestLine = evalBefore.lines[0];
-  if (!bestLine) throw new Error('تقييم ما قبل النقلة مفقود.');
-  const [first, secondLine] = evalBefore.alternatives || evalBefore.lines;
-  let afterScoreType, afterScore, afterPv;
-  if (isCheckmate) {
-    afterScoreType = 'mate';
-    afterScore = mover === 'w' ? 1 : -1;
-    afterPv = [];
-  } else if (isStalemate || isDraw) {
-    afterScoreType = 'cp';
-    afterScore = 0;
-    afterPv = [];
-  } else if (evalAfter.lines[0]) {
-    afterScoreType = evalAfter.lines[0].scoreType;
-    afterScore = evalAfter.lines[0].score;
-    afterPv = evalAfter.lines[0].pvUci || [];
-  } else {
-    throw new Error('تقييم ما بعد النقلة مفقود.');
+  // Separate the measured probability change from pedagogical penalties.
+  // A longer forced win is still a win. In already lost positions avoid
+  // converting mate scores into arbitrary centipawn swings.
+  let wpLoss = rawLoss;
+  if (hangingLoss >= 5) wpLoss = Math.max(wpLoss, 28);
+  else if (hangingLoss >= 3) wpLoss = Math.max(wpLoss, 16);
+  if (allowedForcedMate) wpLoss = Math.max(wpLoss, winBefore >= 10 ? 24 : 6);
+  if (missedMate && winAfter < 90) wpLoss = Math.max(wpLoss, 12);
+  if (!best && bestLine.scoreType === 'cp' && played.scoreType === 'cp' &&
+      cp(played) < 600 && cp(bestLine) > -450) {
+    const floor = cpLoss >= 450 ? 24 : cpLoss >= 230 ? 13 : cpLoss >= 120 ? 6 : 0;
+    wpLoss = Math.max(wpLoss, floor);
   }
 
-  const winBefore = moverWinProbability(bestLine.scoreType, bestLine.score, mover);
-  const winAfter = isCheckmate
-    ? 100
-    : moverWinProbability(afterScoreType, afterScore, mover);
+  const unique = best && second && !forced && !recapture && !isCheckmate &&
+    winAfter >= 45 && gap >= 20 && chance(second) < 65;
+  const sacrifice = best && verification?.full && exchange?.offered && !forced &&
+    !recapture && !isCheckmate && !isDraw && !isStalemate &&
+    !['p','k'].includes(move.piece) && winAfter >= 50 &&
+    (keepsMate || (gap >= 8 && chance(second) < 80));
+  const missedOpportunity = (missedMate && winAfter >= 40 && winAfter < 90) ||
+    (['blunder','mistake'].includes(prevMoveClassification) &&
+      winBefore >= 68 && winAfter >= 40 && winAfter < 65 && rawLoss >= 12);
 
-  const isTopEngineMove = bestLine.moveUci === playedUci || legalMovesBefore === 1 || isCheckmate;
-  const cpBefore =
-    bestLine.scoreType === 'mate'
-      ? (bestLine.score > 0 ? 1200 : -1200) * (mover === 'w' ? 1 : -1)
-      : bestLine.score * (mover === 'w' ? 1 : -1);
-  const cpAfter =
-    afterScoreType === 'mate'
-      ? (afterScore > 0 ? 1200 : -1200) * (mover === 'w' ? 1 : -1)
-      : afterScore * (mover === 'w' ? 1 : -1);
-  const cpLoss = isTopEngineMove ? 0 : Math.max(0, cpBefore - cpAfter);
-
-  let wpLoss = isTopEngineMove ? 0 : Math.max(0, winBefore - winAfter);
-
-  const stillCrushing =
-    isCheckmate ||
-    (afterScoreType === 'mate' && ((mover === 'w' && afterScore > 0) || (mover === 'b' && afterScore < 0))) ||
-    cpAfter >= 600;
-  const wasAlreadyMated =
-    bestLine.scoreType === 'mate' &&
-    ((mover === 'w' && bestLine.score < 0) || (mover === 'b' && bestLine.score > 0));
-
-  // Direct hanging-piece guard (e.g. 9... Qxd5 hanging Queen to 10. Nxd5 even if already down material!)
-  const hangingLoss =
-    !isTopEngineMove && !wasAlreadyMated && afterScoreType !== 'mate' && cpLoss >= 100
-      ? getDirectHangingLoss(fenBefore, fenAfter, move, afterPv)
-      : 0;
-
-  if (hangingLoss >= 5) {
-    wpLoss = Math.max(wpLoss, 28);
-  } else if (hangingLoss >= 3) {
-    wpLoss = Math.max(wpLoss, 16);
-  } else if (!isTopEngineMove && !stillCrushing && !wasAlreadyMated && legalMovesBefore > 1) {
-    if (cpLoss >= 450) {
-      wpLoss = Math.max(wpLoss, 24);
-    } else if (cpLoss >= 230) {
-      wpLoss = Math.max(wpLoss, 13);
-    } else if (cpLoss >= 120 && cpBefore > -450) {
-      wpLoss = Math.max(wpLoss, 6.5);
-    }
-  }
-
-
-
-  let secondMoveGap = 0;
-  let winSecond = null;
-  if (secondLine) {
-    winSecond = moverWinProbability(secondLine.scoreType, secondLine.score, mover);
-    secondMoveGap = Math.max(0, moverWinProbability(first.scoreType, first.score, mover) - winSecond);
-  }
-
-  // Forced mate checks (only flag allowedForcedMate as blunder if position wasn't already dead lost)
-  const wasForcedMateForMover =
-    bestLine.scoreType === 'mate' &&
-    ((mover === 'w' && bestLine.score > 0) || (mover === 'b' && bestLine.score < 0));
-  const stillForcedMateForMover =
-    isCheckmate ||
-    (afterScoreType === 'mate' &&
-      ((mover === 'w' && afterScore > 0) || (mover === 'b' && afterScore < 0)));
-  const allowedForcedMate =
-    !wasAlreadyMated &&
-    !isTopEngineMove &&
-    afterScoreType === 'mate' &&
-    ((mover === 'w' && afterScore < 0) || (mover === 'b' && afterScore > 0));
-
-  const missedMate = !isTopEngineMove && wasForcedMateForMover && !stillForcedMateForMover;
-  if (missedMate) wpLoss = Math.max(wpLoss, 6);
-  if (allowedForcedMate) wpLoss = Math.max(wpLoss, 24);
+  let classification;
+  if (forced || isCheckmate) classification = 'best';
+  else if (hangingLoss >= 5 || (allowedForcedMate && winBefore >= 10)) classification = 'blunder';
+  else if (plyIndex < openingBookPlies && wpLoss <= 3.5) classification = 'book';
+  else if (sacrifice) classification = 'brilliant';
+  else if (unique) classification = 'great';
+  else if (best) classification = 'best';
+  else if (missedOpportunity) classification = 'miss';
+  else if (wpLoss <= 2) classification = 'excellent';
+  else if (wpLoss <= 5) classification = 'good';
+  else if (wpLoss <= 10) classification = 'inaccuracy';
+  else if (wpLoss <= 20) classification = 'mistake';
+  else classification = 'blunder';
   const accuracy = computeMoveAccuracy(wpLoss);
-  const sacrifice = (isTopEngineMove || stillForcedMateForMover) && isGenuinePieceSacrifice(fenBefore, fenAfter, move, afterPv);
-  const trivialRecap = isTrivialRecapture(move, prevMove);
-
-  // ===== Move classification =====
-  let classification = 'good';
-
-  if (!isTopEngineMove && (allowedForcedMate || hangingLoss >= 5)) {
-    classification = 'blunder';
-  } else if (plyIndex < openingBookPlies && wpLoss <= 3.5) {
-    classification = 'book';
-  } else if (
-    // BRILLIANT (!!): Genuine piece sacrifice that is best/near-best, keeps a good/winning position,
-    // and isn't redundant in an already-overwhelming non-mate position.
-    sacrifice && legalMovesBefore > 1 && !isCheckmate && !isDraw &&
-    (isTopEngineMove || (stillForcedMateForMover && !wasForcedMateForMover)) &&
-    winAfter >= 50 &&
-    !trivialRecap &&
-    (stillForcedMateForMover || winBefore < 92 || secondMoveGap >= 8)
-  ) {
-    classification = 'brilliant';
-  } else if (
-    // GREAT (!): The ONLY move that wins or saves the position (>= 20% win gap over 2nd-best),
-    // not a forced single legal move, not a trivial recapture, not an already-crushing +6 position.
-    !isCheckmate &&
-    legalMovesBefore > 1 &&
-    !trivialRecap &&
-    plyIndex >= 6 &&
-    isTopEngineMove &&
-    secondLine &&
-    secondMoveGap >= 20 &&
-    winBefore <= 92 &&
-    winAfter >= 45
-  ) {
-    classification = 'great';
-  } else if (isTopEngineMove) {
-    classification = 'best';
-  } else if (wpLoss <= 2.0) {
-    classification = 'excellent';
-  } else if (wpLoss <= 5.0) {
-    classification = 'good';
-  } else if (wpLoss <= 10.0 && !missedMate) {
-    classification = 'inaccuracy';
-  } else if (
-    // MISS (✕): Missed a forced checkmate OR failed to punish an opponent's blunder/mistake
-    // OR threw away a clear winning edge (>= 68% win) down to roughly equal (>= 42%), NOT losing!
-    !allowedForcedMate &&
-    ((wasForcedMateForMover && !stillForcedMateForMover && winAfter >= 45) ||
-      (winBefore >= 68 &&
-        winAfter >= 42 &&
-        wpLoss >= 12 &&
-        (prevMoveClassification === 'blunder' || prevMoveClassification === 'mistake' || wpLoss >= 16)))
-  ) {
-    classification = 'miss';
-  } else if (wpLoss <= 20.0 && !allowedForcedMate) {
-    classification = 'mistake';
-  } else {
-    classification = 'blunder';
-  }
 
   const bestMoveSan = uciToSan(fenBefore, bestLine.moveUci);
   const bestLineSan = pvUciToSan(fenBefore, bestLine.pvUci, 6);
@@ -466,13 +305,18 @@ function classifyMove({
     pvSan: pvUciToSan(fenAfter, l.pvUci, 6),
   }));
 
-  const evalBeforeText = formatEval(bestLine.scoreType, bestLine.score);
+  const evalBeforeText = formatEval(original.scoreType, original.score);
   const evalAfterText = isCheckmate
     ? (mover === 'w' ? '1-0' : '0-1')
     : formatEval(afterScoreType, afterScore);
 
-  const commentAr = isDraw && !isStalemate ? 'انتهت المباراة بالتعادل.' : generateCoachComment({
-    classification,
+  const alternative = second ? uciToSan(fenBefore, second.moveUci) : '';
+  const commentAr = forced && !isCheckmate && !isStalemate ? 'هذه هي النقلة القانونية الوحيدة. لا تدخل في حساب دقة اللاعب.'
+    : hangingLoss >= 3 && !allowedForcedMate
+      ? `بعد ${ltr(move.san)} يستطيع الخصم لعب ${ltr(exchange.reply)}. تبلغ خسارة التبادل نحو ${hangingLoss} نقاط مادية. كان الأفضل ${ltr(bestMoveSan)}.`
+    : keepsMate && !best ? `تحافظ النقلة ${ltr(move.san)} على مات إجباري. يفضّل المحرك ${ltr(bestMoveSan)}.`
+    : isDraw && !isStalemate ? 'انتهت المباراة بالتعادل.' : generateCoachComment({
+    classification, alternative, gap, exchange,
     move,
     bestMoveSan,
     bestLineSan,
@@ -487,7 +331,7 @@ function classifyMove({
   return {
     ply: plyIndex + 1,
     moveNumber: Number(fenBefore.split(' ')[5]),
-    whiteBeforePct: whiteWinProbability(bestLine.scoreType, bestLine.score),
+    whiteBeforePct: whiteWinProbability(original.scoreType, original.score),
     color: mover,
     san: move.san,
     uci: playedUci,
@@ -504,6 +348,11 @@ function classifyMove({
     evalText: evalAfterText,
     evalGraphCp: isCheckmate ? (mover === 'w' ? 1000 : -1000) : evalToGraphCp(afterScoreType, afterScore),
     whiteWinPct: isCheckmate ? (mover === 'w' ? 100 : 0) : Math.round(whiteWinProbability(afterScoreType, afterScore) * 10) / 10,
+    forced,
+    verificationDepth: verification?.depth ?? null,
+    alternative: alternative || null,
+    alternativeGap: second ? Math.round(gap * 10) / 10 : null,
+    rawLoss: Math.round(rawLoss * 10) / 10,
     wpLoss: Math.round(wpLoss * 10) / 10,
     cpLoss: Math.round(cpLoss),
     accuracy: Math.round(accuracy * 10) / 10,
@@ -520,7 +369,7 @@ function classifyMove({
 const ltr = (s) => (s ? `\u2066${s}\u2069` : '');
 
 function generateCoachComment({
-  classification,
+  classification, alternative, gap, exchange,
   move,
   bestMoveSan,
   bestLineSan,
@@ -540,7 +389,8 @@ function generateCoachComment({
     return `كش مات! النقلة ${sanLtr} تُنهي المباراة بانتصار حاسم.`;
   }
   if (isStalemate) {
-    return `تعادل بالخنق (Stalemate)! لم يتبقَّ للخصم أي نقلة قانونية.`;
+    return 'تعادل بالخنق. لا يملك الخصم نقلة قانونية.' +
+      (classification === 'miss' || classification === 'blunder' ? ` كان الأفضل ${bestLtr}.` : '');
   }
 
   const isCastle = move.san.startsWith('O-O');
@@ -552,9 +402,9 @@ function generateCoachComment({
     case 'book':
       return `نقلة كتابية قياسية ضمن نظرية الافتتاح المعروفة.`;
     case 'brilliant':
-      return `نقلة عبقرية!! ${sanLtr} تضحية تكتيكية مذهلة تحافظ على فرصك وفق تقييم المحرك.`;
+      return `تضحية عبقرية! بعد ${sanLtr} والرد ${ltr(exchange.reply)} تتنازل عن مادة تعادل ${exchange.loss} بيادق تقريبًا. أفضل استمرار هو ${ltr(bestLineSan.slice(0, 5).join(' '))}.`;
     case 'great':
-      return `نقلة رائعة! كانت ${sanLtr} النقلة الوحيدة التي تحفظ الأفضلية أو تقلب الموقف — أي بديل آخر كان سيكلّفك كثيراً.`;
+      return `نقلة رائعة! تتفوّق ${sanLtr} على ثاني أفضل خيار ${ltr(alternative)} بفارق ${Math.round(gap)} نقطة مئوية في التقدير.`;
     case 'best':
       if (isCastle) return `أفضل نقلة! التبييت يؤمّن الملك ويُدخل الرخ إلى اللعب في التوقيت المثالي.`;
       if (isCheck) return `أفضل نقلة! كشّ دقيق يُبقي المبادرة والضغط في يدك.`;
@@ -575,9 +425,9 @@ function generateCoachComment({
       return `فرصة ضائعة! النقلة ${bestLtr} كانت تمنحك أفضليّة حاسمة في هذا الموقف${continuation}.`;
     case 'blunder':
       if (allowedForcedMate) {
-        return `خطأ فادح! سمحت هذه النقلة للخصم بفرض كش مات إجباري. النقلة المنقذة كانت ${bestLtr}.`;
+        return `خطأ فادح! سمحت هذه النقلة للخصم بفرض كش مات إجباري. كان الخيار الأفضل ${bestLtr}.`;
       }
-      return `خطأ فادح يقلب موازين المباراة (${evalBeforeLtr} ← ${evalAfterLtr}). النقلة الأفضل كانت ${bestLtr}${continuation}.`;
+      return `خطأ فادح (${evalBeforeLtr} ← ${evalAfterLtr}). النقلة الأفضل كانت ${bestLtr}${continuation}.`;
     default:
       return `تقييم الموقف بعد النقلة: ${evalAfterLtr}.`;
   }

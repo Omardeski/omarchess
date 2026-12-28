@@ -90,6 +90,9 @@ test('Cloud Run review, black start, mate, queen sacrifice, long main line and r
   assert.equal(queen.moves.at(-1).classification,'blunder');
   const opera = await review(samples[1],{depth:12});
   assert.equal(opera.moves[30].classification,'brilliant');
+  assert.ok(opera.moves[30].verificationDepth > 12);
+  assert.equal(opera.moves[31].forced, true);
+  assert.match(opera.moves[30].commentAr, /Nxb8/);
   const chess = new Chess();
   let seed=10;
   while(chess.moveNumber()<105) {
@@ -104,4 +107,19 @@ test('Cloud Run review, black start, mate, queen sacrifice, long main line and r
   const resumed = await review(chess.pgn(), {segmented:true,offset:201,previous:moves[200].classification});
   assert.equal(resumed.moves[0].ply,202);
   assert.equal(resumed.moves[0].fenBefore,moves[200].fenAfter);
+});
+
+test('restricted root analysis cannot poison unrestricted cache', {skip:!installed}, async t => {
+  const engine = new StockfishEngine();
+  t.after(() => engine.shutdown());
+  const searchMoves = ['a2a3', 'h2h3'];
+  const options = {depth:10,multipv:2};
+  const pair = await engine.analyzeFen(DEFAULT_POSITION,{...options,searchMoves});
+  assert.deepEqual(pair.lines.map(l => l.moveUci).sort(), searchMoves);
+  const all = await engine.analyzeFen(DEFAULT_POSITION,options);
+  assert.ok(!all.cached);
+  assert.ok(!searchMoves.includes(all.lines[0].moveUci));
+  const again = await engine.analyzeFen(DEFAULT_POSITION,{...options,searchMoves:searchMoves.toReversed()});
+  assert.ok(again.cached);
+  assert.deepEqual(again.lines,pair.lines);
 });

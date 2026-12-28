@@ -86,9 +86,13 @@ class StockfishEngine {
     return next;
   }
 
-  analyzeFen(fen, { depth = 16, multipv = 1, signal, history = '' } = {}) {
+  analyzeFen(fen, { depth = 16, multipv = 1, signal, history = '', searchMoves = [] } = {}) {
     const position = history || fen;
-    const key = `${position}|${multipv}`;
+    const roots = [...new Set(searchMoves)].sort();
+    if (roots.length && (roots.length < multipv || roots.some(m => !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m)))) {
+      throw new Error('Invalid root move set');
+    }
+    const key = `${position}|${multipv}|${roots.join(',')}`;
     const run = async () => {
       signal?.throwIfAborted();
       const hit = this.cache.get(key);
@@ -100,7 +104,7 @@ class StockfishEngine {
       for (let attempt = 0; ; attempt++) {
         try {
           await this.init(signal);
-          const result = await this.search(position, fen.split(' ')[1], depth, multipv, signal);
+          const result = await this.search(position, fen.split(' ')[1], depth, multipv, signal, roots);
           this.cache.set(key, result);
           if (this.cache.size > 5000) this.cache.delete(this.cache.keys().next().value);
           return result;
@@ -116,7 +120,7 @@ class StockfishEngine {
     return next;
   }
 
-  async search(position, sideToMove, depth, multipv, signal) {
+  async search(position, sideToMove, depth, multipv, signal, roots) {
     if (this.multipv !== multipv) {
       this.send(`setoption name MultiPV value ${multipv}`);
       await this.command('isready', l => l === 'readyok', signal);
@@ -125,7 +129,8 @@ class StockfishEngine {
     this.send('position fen ' + position);
     const scores = new Map();
     let best;
-    await this.command('go depth ' + depth, line => {
+    const restrict = roots.length ? ' searchmoves ' + roots.join(' ') : '';
+    await this.command('go depth ' + depth + restrict, line => {
       if (line.startsWith('bestmove ')) {
         best = line.split(' ')[1];
         return true;
@@ -139,7 +144,9 @@ class StockfishEngine {
         score: Number(score) * (sideToMove === 'w' ? 1 : -1), moveUci: pvUci[0], pvUci });
     }, signal);
     const lines = [...scores.values()].sort((a,b) => a.rank - b.rank);
-    if (lines.length !== multipv || !scores.has(1) || lines[0].moveUci !== best) throw new Error('لم يصل تقييم مكتمل من المحرك.');
+    if (lines.length !== multipv || !scores.has(1) || lines[0].moveUci !== best ||
+        new Set(lines.map(l => l.moveUci)).size !== multipv ||
+        (roots.length && lines.some(l => !roots.includes(l.moveUci)))) throw new Error('لم يصل تقييم مكتمل من المحرك.');
     return { engine: this.engineName, depth: lines[0].depth, sideToMove, lines };
   }
 }

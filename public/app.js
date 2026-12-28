@@ -630,6 +630,10 @@ function renderArrows() {
 }
 
 // ===== Captured Pieces & Material Advantage =====
+function accuracyLabel(value) {
+  return Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
+}
+
 function renderMaterialAndPlayers(fen) {
   const matKey = `${fen.split(' ')[0]}|${state.flipped}|${state.reviewData ? state.reviewData.summary.white.accuracy : ''}`;
   if (state.lastMaterialFen === matKey) return;
@@ -668,7 +672,7 @@ function renderMaterialAndPlayers(fen) {
     avatar: '♔',
     name: summary?.white?.name || 'الأبيض',
     elo: summary?.white?.elo ? `(${summary.white.elo})` : '',
-    acc: summary ? `${summary.white.accuracy.toFixed(1)}%` : '',
+    acc: summary ? accuracyLabel(summary.white.accuracy) : '',
     captured: wCaptured,
     adv: wMat - bMat,
   };
@@ -677,7 +681,7 @@ function renderMaterialAndPlayers(fen) {
     avatar: '♚',
     name: summary?.black?.name || 'الأسود',
     elo: summary?.black?.elo ? `(${summary.black.elo})` : '',
-    acc: summary ? `${summary.black.accuracy.toFixed(1)}%` : '',
+    acc: summary ? accuracyLabel(summary.black.accuracy) : '',
     captured: bCaptured,
     adv: bMat - wMat,
   };
@@ -1013,7 +1017,7 @@ function renderCoachStart() {
   els.coachTitle.textContent = `${s.white.name} ضد ${s.black.name}`;
   els.coachAccPill.style.display = 'none';
   els.coachEval.textContent = state.reviewData.startEval?.evalText || '+0.2';
-  els.coachSub.textContent = `${s.totalPlies} نقلة • دقة الأبيض ${s.white.accuracy}% • دقة الأسود ${s.black.accuracy}%${sec}`;
+  els.coachSub.textContent = `${s.totalPlies} نقلة • دقة الأبيض ${accuracyLabel(s.white.accuracy)} • دقة الأسود ${accuracyLabel(s.black.accuracy)}${sec}`;
   els.coachComment.textContent = `تم تحليل المباراة بالكامل بمحرك Stockfish 16 بعمق ${state.reviewData.depth}. اضغط «التالية» لاستعراض كل نقلة مع دقتها وتصنيفها.`;
   els.coachActions.innerHTML = '';
 }
@@ -1054,6 +1058,9 @@ function renderCoachForMove(m) {
       : '';
   const totalPlies = state.reviewData?.moves?.length || 0;
   els.coachSub.innerHTML = `نقلة ${who} <span class="mono" dir="ltr">(${m.ply}/${totalPlies})</span>${evalShift}${bestPart}`;
+  if (m.verificationDepth) {
+    els.coachSub.append(` • تدقيق ⁦D${m.verificationDepth}⁩`);
+  }
   els.coachComment.textContent = m.commentAr;
 
   els.coachActions.innerHTML = '';
@@ -1208,12 +1215,12 @@ function renderSummary() {
   const { summary } = state.reviewData;
 
   els.sumWhiteName.textContent = summary.white.name;
-  els.sumWhiteAcc.textContent = `${summary.white.accuracy.toFixed(1)}%`;
-  els.sumWhiteEst.textContent = summary.white.estimatedRating;
+  els.sumWhiteAcc.textContent = accuracyLabel(summary.white.accuracy);
+  els.sumWhiteEst.textContent = summary.white.estimatedRating ?? '—';
 
   els.sumBlackName.textContent = summary.black.name;
-  els.sumBlackAcc.textContent = `${summary.black.accuracy.toFixed(1)}%`;
-  els.sumBlackEst.textContent = summary.black.estimatedRating;
+  els.sumBlackAcc.textContent = accuracyLabel(summary.black.accuracy);
+  els.sumBlackEst.textContent = summary.black.estimatedRating ?? '—';
 
   if (summary.opening) {
     els.openingBar.style.display = 'flex';

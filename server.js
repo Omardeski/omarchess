@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('path');
 const { Chess } = require('chess.js');
+const { verifyDecision } = require('./verification');
 const { parsePgnInput } = require('./pgn');
 const { StockfishEngine } = require('./engine');
 const {
@@ -130,21 +131,16 @@ app.post('/api/review', async (req, res) => {
     for (let i = offset; i < plies.length; i++) {
       if (signal.aborted) return;
       const p = plies[i];
-      const top = before.lines[0];
-      const white = whiteWinProbability(top.scoreType, top.score);
-      const chance = p.move.color === 'w' ? white : 100 - white;
-      if (i >= Math.max(6, opening.bookPlies) && p.legalMovesBefore > 1 &&
-          top.moveUci === p.move.lan && chance >= 40 && chance <= 92 &&
-          !p.isCheckmate && !p.isDraw && !p.isStalemate) {
-        const refined = await evaluate(i, 2);
-        // Compare alternatives only within one consistent search.
-        if (refined.lines.length === 2 && refined.lines[0].moveUci === top.moveUci) {
-          before = { ...before, alternatives: refined.lines };
-        }
-      }
       const after = p.isCheckmate || p.isDraw || p.isStalemate
         ? { lines: [] } : await evaluate(i + 1);
+      const verification = await verifyDecision({
+        p, before, after, depth, book: i < opening.bookPlies,
+        search: (target, searchMoves) => reviewEngine.analyzeFen(p.fenBefore, {
+          history: positionAt(parsed, i), depth: target, multipv: 2, searchMoves, signal,
+        }),
+      });
       const move = classifyMove({
+        verification,
         ...p, plyIndex: i, prevMove: plies[i-1]?.move,
         prevMoveClassification: analyzedMoves.at(-1)?.classification ?? (offset ? req.body.previous : null),
         evalBefore: before, evalAfter: after, openingBookPlies: opening.bookPlies,
