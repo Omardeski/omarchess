@@ -46,7 +46,10 @@ It applies material and mate penalties and an exponential accuracy curve.
 The best engine move and forced replies incur no loss. A large gap to the
 second choice can qualify a move as great. A sound material sacrifice can
 qualify as brilliant. The opening book in `openings.js` is finite.
-`public/summary.mjs` averages volatility-weighted and harmonic accuracy.
+`public/summary.mjs` aggregates weighted decision losses. It applies a bounded
+odds adjustment up to 2.4, introduced gradually over ten weighted decisions.
+A single zero cannot force the entire game accuracy to zero. See the
+[paired benchmark](benchmark/README.md) for calibration and limitations.
 These are project-specific estimates. Ratings, accuracy and classifications
 can differ from Chess.com and depend on search depth.
 
@@ -59,6 +62,12 @@ the move played with the original recommendation. If the ranking reverses,
 an unrestricted search checks all legal moves. Restricted searches have
 separate cache entries and cannot establish uniqueness.
 
+Before finalizing a penalty of at least 9 percentage points, the server
+checks all legal moves at a target of at least 15 and normally four
+plies above the requested depth (ceiling 22). If the played move is absent
+from the two leading lines, it is compared directly with the leading move.
+Forced and terminal decisions skip this pass.
+
 - Great requires an unrestricted gap of at least 20 percentage points and
   a second choice below 65%. Forced moves and routine recaptures are excluded.
 - Brilliant requires evidence of an accepted sacrifice in the engine line.
@@ -68,7 +77,8 @@ separate cache entries and cannot establish uniqueness.
   The board shows the position evaluation. Verification depth in the coach
   card refers to the decision at the preceding position.
 - Forced replies remain in the move list but do not enter aggregate accuracy.
-  Book moves carry 35% of normal weight. A dash means there were no decisions
+  Book moves carry 70% of normal weight. Positions with an initial White
+  probability outside the 6–94% interval carry 40% weight. A dash means there were no decisions
   to score or fewer than eight non-book decisions for the rating estimate.
 - Endgame starts when remaining material on both sides totals at most six
   phase units (queen 4, rook 2, minor piece 1).
