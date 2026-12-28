@@ -1,0 +1,34 @@
+{
+  "group": "depth16",
+  "plies": 336,
+  "audits": 27,
+  "changes": 79,
+  "accuracy": {
+    "n": 10,
+    "old": {
+      "mae": 6.832,
+      "rmse": 10.966,
+      "bias": -3.578,
+      "within5": 6
+    },
+    "new": {
+      "mae": 2.188,
+      "rmse": 3.119,
+      "bias": -1.648,
+      "within5": 9
+    },
+    "meanGain": 4.644,
+    "ci95": [
+      -0.572,
+      12.168
+    ],
+    "closer": 7,
+    "further": 3
+  },
+  "calibrationOnly": {
+    "mae": 2.076,
+    "rmse": 2.884,
+    "bias": -1.748,
+    "within5": 9
+  }
+}

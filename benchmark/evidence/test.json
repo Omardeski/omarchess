@@ -1,0 +1,104 @@
+{
+  "group": "test",
+  "plies": 5181,
+  "audits": 277,
+  "changes": 85,
+  "accuracy": {
+    "n": 120,
+    "old": {
+      "mae": 5.772,
+      "rmse": 7.957,
+      "bias": 3.55,
+      "within5": 62
+    },
+    "new": {
+      "mae": 3.261,
+      "rmse": 4.125,
+      "bias": 0.62,
+      "within5": 92
+    },
+    "meanGain": 2.511,
+    "ci95": [
+      1.462,
+      3.586
+    ],
+    "closer": 83,
+    "further": 37
+  },
+  "calibrationOnly": {
+    "mae": 3.186,
+    "rmse": 4.072,
+    "bias": 0.371,
+    "within5": 90
+  },
+  "positions": {
+    "n": 120,
+    "old": {
+      "mae": 2.562,
+      "rmse": 4.051,
+      "bias": -0.476,
+      "within5": 99
+    },
+    "new": {
+      "mae": 1.919,
+      "rmse": 3.134,
+      "bias": -0.868,
+      "within5": 107
+    },
+    "meanGain": 0.643,
+    "ci95": [
+      0.201,
+      1.084
+    ],
+    "closer": 37,
+    "further": 18
+  },
+  "middle": {
+    "n": 60,
+    "old": {
+      "mae": 1.119,
+      "rmse": 2.183,
+      "bias": -0.543,
+      "within5": 56
+    },
+    "new": {
+      "mae": 1.312,
+      "rmse": 2.778,
+      "bias": -0.717,
+      "within5": 56
+    },
+    "meanGain": -0.193,
+    "ci95": [
+      -0.645,
+      0.057
+    ],
+    "closer": 2,
+    "further": 2
+  },
+  "worst": {
+    "n": 60,
+    "old": {
+      "mae": 4.006,
+      "rmse": 5.297,
+      "bias": -0.409,
+      "within5": 43
+    },
+    "new": {
+      "mae": 2.526,
+      "rmse": 3.454,
+      "bias": -1.019,
+      "within5": 51
+    },
+    "meanGain": 1.48,
+    "ci95": [
+      0.768,
+      2.251
+    ],
+    "closer": 35,
+    "further": 16
+  },
+  "bestMatches": [
+    84,
+    88
+  ]
+}

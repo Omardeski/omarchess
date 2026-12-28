@@ -1,3 +1,4 @@
+import { buildGameSummary } from '/summary.mjs';
 import { Chess } from '/vendor/chess.js';
 import { PIECE_DATA_URIS, PIECE_UNICODE } from '/pieces.js';
 import { BADGE_DATA_URIS, CHESSCOM_BADGES, badgeImgHtml } from '/badges.js';
@@ -314,20 +315,6 @@ function getCurrentMoveObj() {
   return state.reviewData.moves[state.currentPly - 1];
 }
 
-// Smart Chess.com Eval Bar Label Formatting (never overflows or clips!)
-function formatBarEval(evalText) {
-  if (!evalText) return '0.0';
-  if (evalText === '1-0' || evalText === '0-1' || evalText === '0.0') return evalText;
-  if (evalText.includes('M')) {
-    return evalText.replace(/^-/, ''); // Chess.com shows M3 on whichever side is winning
-  }
-  const num = parseFloat(evalText);
-  if (Number.isNaN(num)) return evalText;
-  const abs = Math.abs(num);
-  if (abs >= 10) return String(Math.round(abs)); // "+11.1" -> "11" (exact Chess.com format, never clips!)
-  return abs.toFixed(1);
-}
-
 // ===== Persistent 64-Square DOM Pool (With Authentic Chess.com SVG Badge <img>) =====
 function initBoardDom() {
   const frag = document.createDocumentFragment();
@@ -412,7 +399,7 @@ function clearSlideAnimation() {
 
 function animatePieceSlides(slides) {
   clearSlideAnimation();
-  if (!slides || slides.length === 0) return;
+  if (!slides?.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const hiddenImgEls = [];
   const floatingEls = [];
@@ -446,23 +433,22 @@ function animatePieceSlides(slides) {
 
   if (floatingEls.length === 0) return;
 
-  void els.slideLayer.offsetWidth;
-  for (const f of floatingEls) {
-    f.wrap.style.transform = `translate3d(${f.toPos.col * 100}%, ${f.toPos.row * 100}%, 0)`;
-  }
+  const animations = floatingEls.map(({ wrap, toPos }) => wrap.animate([
+    { transform: wrap.style.transform },
+    { transform: `translate3d(${toPos.col * 100}%, ${toPos.row * 100}%, 0)` }
+  ], { duration: 165, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' }));
 
   let done = false;
   const cleanup = () => {
     if (done) return;
     done = true;
-    clearTimeout(timer);
+    for (const animation of animations) animation.cancel();
     for (const img of hiddenImgEls) img.classList.remove('anim-hidden');
     for (const f of floatingEls) f.wrap.remove();
     if (state.activeSlideCleanup === cleanup) state.activeSlideCleanup = null;
   };
 
-  const timer = setTimeout(cleanup, 185);
-  floatingEls[0].wrap.addEventListener('transitionend', cleanup, { once: true });
+  Promise.all(animations.map(a => a.finished)).then(cleanup, cleanup);
   state.activeSlideCleanup = cleanup;
 }
 
@@ -628,7 +614,7 @@ function renderArrows() {
     svgHtml = drawArrowSvg(state.hoverArrowUci, 'rgba(92, 168, 230, 0.88)', 16);
   } else if (state.exploreMode && state.exploreEval?.lines?.[0]?.moveUci) {
     svgHtml = drawArrowSvg(state.exploreEval.lines[0].moveUci, 'rgba(129, 182, 76, 0.84)', 16);
-  } else if (!state.retryMode && state.reviewData) {
+  } else if (!state.exploreMode && !state.retryMode && state.reviewData) {
     const m = getCurrentMoveObj();
     if (m) {
       if (['inaccuracy', 'mistake', 'miss', 'blunder'].includes(m.classification) && m.bestMoveUci) {
@@ -644,12 +630,18 @@ function renderArrows() {
 }
 
 // ===== Captured Pieces & Material Advantage =====
+function accuracyLabel(value) {
+  return Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
+}
+
 function renderMaterialAndPlayers(fen) {
   const matKey = `${fen.split(' ')[0]}|${state.flipped}|${state.reviewData ? state.reviewData.summary.white.accuracy : ''}`;
   if (state.lastMaterialFen === matKey) return;
   state.lastMaterialFen = matKey;
 
-  const initialCounts = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+  const start = state.reviewData?.startFen || START_FEN;
+  const initial = start.split(' ')[0];
+  const count = ch => initial.split(ch).length - 1;
   const values = { p: 1, n: 3, b: 3, r: 5, q: 9 };
   const current = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
 
@@ -670,8 +662,8 @@ function renderMaterialAndPlayers(fen) {
   for (const type of ['q', 'r', 'b', 'n', 'p']) {
     wMat += current.w[type] * values[type];
     bMat += current.b[type] * values[type];
-    for (let i = 0; i < Math.max(0, initialCounts[type] - current.b[type]); i++) wCaptured.push(PIECE_UNICODE[type]);
-    for (let i = 0; i < Math.max(0, initialCounts[type] - current.w[type]); i++) bCaptured.push(PIECE_UNICODE[type]);
+    for (let i = 0; i < Math.max(0, count(type) - current.b[type]); i++) wCaptured.push(PIECE_UNICODE[type]);
+    for (let i = 0; i < Math.max(0, count(type.toUpperCase()) - current.w[type]); i++) bCaptured.push(PIECE_UNICODE[type]);
   }
 
   const summary = state.reviewData?.summary;
@@ -680,7 +672,7 @@ function renderMaterialAndPlayers(fen) {
     avatar: '♔',
     name: summary?.white?.name || 'الأبيض',
     elo: summary?.white?.elo ? `(${summary.white.elo})` : '',
-    acc: summary ? `${summary.white.accuracy.toFixed(1)}%` : '',
+    acc: summary ? accuracyLabel(summary.white.accuracy) : '',
     captured: wCaptured,
     adv: wMat - bMat,
   };
@@ -689,7 +681,7 @@ function renderMaterialAndPlayers(fen) {
     avatar: '♚',
     name: summary?.black?.name || 'الأسود',
     elo: summary?.black?.elo ? `(${summary.black.elo})` : '',
-    acc: summary ? `${summary.black.accuracy.toFixed(1)}%` : '',
+    acc: summary ? accuracyLabel(summary.black.accuracy) : '',
     captured: bCaptured,
     adv: bMat - wMat,
   };
@@ -721,11 +713,14 @@ function applyPlayerBar(info, avatarEl, nameEl, eloEl, capEl, accEl) {
 
 // ===== Pro-Grade GPU Eval Bar (scaleY, Smart Compact Labels, Win% Tooltip) =====
 function renderEvalBar(whiteWinPct, evalText) {
-  const ratio = Math.max(0.04, Math.min(0.96, whiteWinPct / 100));
+  const ratio = Math.max(0, Math.min(1, whiteWinPct / 100));
   els.evalFillLight.style.transform = `scaleY(${ratio.toFixed(4)})`;
   els.evalBarWrap.classList.toggle('flipped', state.flipped);
 
-  const compact = formatBarEval(evalText);
+  const compact = evalText;
+  for (const label of [els.evalLabelTop, els.evalLabelBottom]) {
+    label.style.fontSize = compact.length > 5 ? '9px' : compact.length > 4 ? '10px' : '12px';
+  }
   const whiteAdvantage = whiteWinPct >= 50;
 
   if (!state.flipped) {
@@ -818,19 +813,21 @@ function executeInteractiveMove(from, to, promotion) {
       state.exploreMode = true;
       state.exploreChess = chess;
       state.exploreLastMove = move;
-      showModeBanner(`أحسنت! وجدت أفضل نقلة (${move.san})`, 'retry-success');
+      state.exploreEval = null;
+      showModeBanner(`أحسنت! وجدت أفضل نقلة (⁦${move.san}⁩)`, 'retry-success');
       renderBoard(slides);
       scheduleLiveFenAnalysis(chess.fen(), 3);
     } else if (playedUci === origUci) {
       playSound('blunder');
-      showModeBanner(`نفس النقلة الخاطئة (${move.san}) — جرّب نقلة أقوى`, 'retry');
+      showModeBanner(`نفس النقلة الخاطئة (⁦${move.san}⁩) — جرّب نقلة أقوى`, 'retry');
       renderBoard();
     } else {
       state.retryMode = false;
       state.exploreMode = true;
       state.exploreChess = chess;
       state.exploreLastMove = move;
-      showModeBanner(`جرّبت ${move.san} (الأفضل كانت ${state.retryTargetMove.bestMoveSan})`, 'explore');
+      state.exploreEval = null;
+      showModeBanner(`جرّبت ⁦${move.san}⁩ (الأفضل كانت ${state.retryTargetMove.bestMoveSan})`, 'explore');
       renderBoard(slides);
       scheduleLiveFenAnalysis(chess.fen(), 3);
     }
@@ -841,7 +838,8 @@ function executeInteractiveMove(from, to, promotion) {
   state.exploreMode = true;
   state.exploreChess = chess;
   state.exploreLastMove = move;
-  showModeBanner(`وضع الاستكشاف (${move.san})`, 'explore');
+  state.exploreEval = null;
+  showModeBanner(`وضع الاستكشاف (⁦${move.san}⁩)`, 'explore');
   renderBoard(slides);
   scheduleLiveFenAnalysis(chess.fen(), 3);
 }
@@ -861,14 +859,16 @@ function cancelPendingLiveAnalysis() {
 function scheduleLiveFenAnalysis(fen, multipv = 3, immediate = false) {
   cancelPendingLiveAnalysis();
 
-  const cacheKey = `${fen.split(' ').slice(0, 4).join(' ')}|m${multipv}`;
+  const cacheKey = `${fen}|d${state.selectedDepth}|m${multipv}`;
   const cached = state.liveEvalCache.get(cacheKey);
   if (cached) {
     applyLiveEvalResult(cached, fen);
     return;
   }
 
-  els.linesHeaderTitle.textContent = 'جاري التحليل...';
+  els.engineLinesBody.replaceChildren();
+  els.linesDepthBadge.textContent = '';
+  els.linesHeaderTitle.textContent = 'جارٍ التحليل...';
   const delay = immediate ? 0 : 180;
 
   state.analyzeDebounce = setTimeout(async () => {
@@ -881,7 +881,7 @@ function scheduleLiveFenAnalysis(fen, multipv = 3, immediate = false) {
         body: JSON.stringify({ fen, depth: Math.min(16, state.selectedDepth), multipv }),
         signal: controller.signal,
       });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error('تعذر تحليل الوضعية');
       const data = await res.json();
       if (controller.signal.aborted) return;
 
@@ -893,7 +893,7 @@ function scheduleLiveFenAnalysis(fen, multipv = 3, immediate = false) {
 
       applyLiveEvalResult(data, fen);
     } catch (err) {
-      if (err.name !== 'AbortError') console.error('Live eval failed:', err);
+      if (!controller.signal.aborted) els.linesHeaderTitle.textContent = 'تعذّر تحليل الوضعية';
     } finally {
       if (state.analyzeAbort === controller) state.analyzeAbort = null;
     }
@@ -939,6 +939,8 @@ function goToPly(ply, withSound = true) {
   const maxPly = state.reviewData.moves.length;
   const clamped = Math.max(0, Math.min(maxPly, ply));
   const prevPly = state.currentPly;
+  const exploring = state.exploreMode || state.retryMode;
+  els.promoOverlay.classList.remove('visible');
 
   cancelPendingLiveAnalysis();
   state.exploreMode = false;
@@ -951,7 +953,7 @@ function goToPly(ply, withSound = true) {
   state.hoverArrowUci = null;
   els.modeBanner.classList.remove('visible');
 
-  const changed = clamped !== prevPly;
+  const changed = !exploring && clamped !== prevPly;
   let slideMoves = null;
   if (changed && clamped === prevPly + 1) {
     slideMoves = buildSlidesForMove(state.reviewData.moves[clamped - 1], false);
@@ -974,14 +976,14 @@ function syncViewToPly(withSound, slideMoves = null) {
 
   const m = getCurrentMoveObj();
   if (!m) {
-    const startEval = state.reviewData.startEval || { whiteWinPct: 52, evalText: '+0.2', topLines: [] };
+    const startEval = state.reviewData.startEval;
     renderEvalBar(startEval.whiteWinPct, startEval.evalText);
     renderCoachStart();
-    renderEngineLines(startEval.topLines || [], state.reviewData.depth);
+    renderEngineLines(startEval.topLines || [], startEval.depth);
   } else {
     renderEvalBar(m.whiteWinPct, m.evalText);
     renderCoachForMove(m);
-    renderEngineLines(m.topLinesAfter || [], state.reviewData.depth);
+    renderEngineLines(m.topLinesAfter || [], m.depth);
 
     if (withSound) {
       const isCastle = m.san.startsWith('O-O');
@@ -1015,7 +1017,7 @@ function renderCoachStart() {
   els.coachTitle.textContent = `${s.white.name} ضد ${s.black.name}`;
   els.coachAccPill.style.display = 'none';
   els.coachEval.textContent = state.reviewData.startEval?.evalText || '+0.2';
-  els.coachSub.textContent = `${s.totalPlies} نقلة • دقة الأبيض ${s.white.accuracy}% • دقة الأسود ${s.black.accuracy}%${sec}`;
+  els.coachSub.textContent = `${s.totalPlies} نقلة • دقة الأبيض ${accuracyLabel(s.white.accuracy)} • دقة الأسود ${accuracyLabel(s.black.accuracy)}${sec}`;
   els.coachComment.textContent = `تم تحليل المباراة بالكامل بمحرك Stockfish 16 بعمق ${state.reviewData.depth}. اضغط «التالية» لاستعراض كل نقلة مع دقتها وتصنيفها.`;
   els.coachActions.innerHTML = '';
 }
@@ -1030,7 +1032,7 @@ function renderCoachForMove(m) {
   els.coachTitle.innerHTML = `<span class="mono" dir="ltr">${moveLabel}</span> <span>— ${m.badge.labelAr}</span>`;
 
   els.coachAccPill.style.display = 'inline-flex';
-  els.coachAccPill.innerHTML = `<span>دقة</span> <span class="mono" dir="ltr">${m.accuracy.toFixed(0)}%</span>`;
+  els.coachAccPill.innerHTML = `<span>دقة</span> <span class="mono" dir="ltr">${m.accuracy}%</span>`;
   if (m.accuracy >= 88) {
     els.coachAccPill.style.background = 'rgba(129, 182, 76, 0.18)';
     els.coachAccPill.style.color = '#c2f08e';
@@ -1056,6 +1058,9 @@ function renderCoachForMove(m) {
       : '';
   const totalPlies = state.reviewData?.moves?.length || 0;
   els.coachSub.innerHTML = `نقلة ${who} <span class="mono" dir="ltr">(${m.ply}/${totalPlies})</span>${evalShift}${bestPart}`;
+  if (m.verificationDepth) {
+    els.coachSub.append(` • تدقيق ⁦D${m.verificationDepth}⁩`);
+  }
   els.coachComment.textContent = m.commentAr;
 
   els.coachActions.innerHTML = '';
@@ -1083,9 +1088,10 @@ function previewBestLine(m) {
   state.exploreMode = true;
   state.exploreChess = chess;
   state.exploreLastMove = move;
+  state.exploreEval = null;
   playSound(move.captured ? 'capture' : 'move');
   showModeBanner(
-    `أفضل نقلة بديلة: ${move.san} (${(m.bestLineSan || []).slice(0, 4).join(' ')})`,
+    `أفضل نقلة بديلة: ⁦${move.san}⁩ (${(m.bestLineSan || []).slice(0, 4).join(' ')})`,
     'explore'
   );
   renderBoard(buildSlidesForMove(move, false));
@@ -1094,7 +1100,7 @@ function previewBestLine(m) {
 
 function renderEngineLines(lines, depth, title = 'خطوط Stockfish 16') {
   els.linesHeaderTitle.textContent = title;
-  els.linesDepthBadge.textContent = `D${depth}`;
+  els.linesDepthBadge.textContent = lines?.length ? `D${depth}` : '';
 
   if (!lines || lines.length === 0) {
     els.engineLinesBody.innerHTML = `<div style="padding:10px; text-align:center; font-size:12px; color:var(--text-muted);">موقف منتهي</div>`;
@@ -1141,19 +1147,20 @@ function renderMoveList() {
   state.activeMoveCell = null;
 
   const frag = document.createDocumentFragment();
-  for (let i = 0; i < moves.length; i += 2) {
-    const w = moves[i];
-    const b = moves[i + 1];
+  for (let i = 0; i < moves.length;) {
+    const number = moves[i].moveNumber;
+    const w = moves[i].color === 'w' ? moves[i++] : null;
+    const b = moves[i]?.color === 'b' ? moves[i++] : null;
 
     const pair = document.createElement('div');
     pair.className = 'move-pair';
 
     const num = document.createElement('div');
     num.className = 'move-num mono';
-    num.textContent = `${w.moveNumber}.`;
+    num.textContent = `${number}.`;
     pair.appendChild(num);
 
-    pair.appendChild(createMoveCell(w));
+    pair.appendChild(w ? createMoveCell(w) : document.createElement('div'));
     pair.appendChild(b ? createMoveCell(b) : document.createElement('div'));
     frag.appendChild(pair);
   }
@@ -1162,13 +1169,15 @@ function renderMoveList() {
 }
 
 function createMoveCell(m) {
-  const cell = document.createElement('div');
+  const cell = document.createElement('button');
+  cell.type = 'button';
+  cell.title = m.badge.labelAr;
   cell.className = 'move-cell mono';
   cell.dataset.ply = String(m.ply);
   cell.innerHTML = `
     <span>${m.san}</span>
     <span class="move-cell-meta">
-      <span class="move-acc-mini">${Math.round(m.accuracy)}%</span>
+      <span class="move-acc-mini">${m.accuracy}%</span>
       ${badgeImgHtml(m.classification, 18)}
     </span>
   `;
@@ -1182,6 +1191,7 @@ function highlightActiveMoveInList() {
     state.activeMoveCell = null;
   }
   const nextCell = state.moveCellMap.get(state.currentPly);
+  if (!nextCell) els.movesList.scrollTop = 0;
   if (nextCell) {
     nextCell.classList.add('active');
     state.activeMoveCell = nextCell;
@@ -1205,12 +1215,12 @@ function renderSummary() {
   const { summary } = state.reviewData;
 
   els.sumWhiteName.textContent = summary.white.name;
-  els.sumWhiteAcc.textContent = `${summary.white.accuracy.toFixed(1)}%`;
-  els.sumWhiteEst.textContent = summary.white.estimatedRating;
+  els.sumWhiteAcc.textContent = accuracyLabel(summary.white.accuracy);
+  els.sumWhiteEst.textContent = summary.white.estimatedRating ?? '—';
 
   els.sumBlackName.textContent = summary.black.name;
-  els.sumBlackAcc.textContent = `${summary.black.accuracy.toFixed(1)}%`;
-  els.sumBlackEst.textContent = summary.black.estimatedRating;
+  els.sumBlackAcc.textContent = accuracyLabel(summary.black.accuracy);
+  els.sumBlackEst.textContent = summary.black.estimatedRating ?? '—';
 
   if (summary.opening) {
     els.openingBar.style.display = 'flex';
@@ -1395,7 +1405,7 @@ els.evalGraph.addEventListener('mousemove', (e) => {
   if (ply === state.lastGraphHoverPly) return;
   state.lastGraphHoverPly = ply;
   if (ply === 0) {
-    els.graphHoverInfo.textContent = 'Start';
+    els.graphHoverInfo.textContent = 'البداية';
   } else {
     const m = state.reviewData.moves[ply - 1];
     els.graphHoverInfo.textContent = `${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san} (${m.evalText})`;
@@ -1411,12 +1421,12 @@ function flushProgressUi() {
   if (!pendingProgress) return;
   const evt = pendingProgress;
   pendingProgress = null;
-  const pct = Math.round((evt.completed / evt.total) * 100);
+  const pct = Math.floor((evt.completed / evt.total) * 100);
   els.progressFill.style.width = `${pct}%`;
   els.progressPct.textContent = `${pct}%`;
   els.progressCount.textContent = `${evt.completed} / ${evt.total}`;
   if (evt.san) {
-    els.progressMoveInfo.textContent = `تحليل النقلة #${evt.ply}: ${evt.san}`;
+    els.progressMoveInfo.textContent = `تحليل النقلة ⁦${evt.ply} · ${evt.san}⁩`;
   }
 }
 
@@ -1441,68 +1451,75 @@ async function startAnalysis(pgnText) {
 
   els.analyzeBtn.disabled = true;
   els.progressBox.classList.add('visible');
-  els.progressFill.style.width = '4%';
+  els.progressFill.style.width = '0%';
   els.progressPct.textContent = '0%';
   els.progressTitle.textContent = `تحليل Stockfish 16 (عمق ${state.selectedDepth})...`;
   els.progressMoveInfo.textContent = 'قراءة الـ PGN وتجهيز المحرك...';
   els.progressCount.textContent = '';
 
   try {
-    const response = await fetch('/api/review', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pgn, depth: state.selectedDepth }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error || 'فشل تحليل المباراة.');
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let leftover = '';
-    let receivedComplete = false;
-    let receivedError = false;
-
-    const processLine = (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
+    const depth = state.selectedDepth;
+    const moves = [];
+    const started = performance.now();
+    let first, meta, failures = 0;
+    do {
+      let segment;
       try {
-        const evt = JSON.parse(trimmed);
-        if (evt.type === 'complete') receivedComplete = true;
-        if (evt.type === 'error') receivedError = true;
-        handleStreamEvent(evt);
-      } catch (parseErr) {
-        console.warn('Skipping malformed stream chunk:', parseErr);
+        const response = await fetch('/api/review', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pgn, depth, segmented: true, offset: moves.length,
+            previous: moves.at(-1)?.classification }),
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          if (response.status < 500) failures = 2;
+          throw new Error(data.error || 'تعذّر الاتصال بالخادم.');
+        }
+        let buffer = '';
+        function receive(line) {
+          if (!line.trim()) return;
+          const event = JSON.parse(line);
+          if (event.type === 'init') {
+            if (meta && meta.totalPlies !== event.totalPlies) throw new Error('تغيّر عدد النقلات.');
+            meta = event;
+          } else if (event.type === 'progress') handleStreamEvent(event);
+          else if (event.type === 'error') throw new Error(event.error);
+          else if (event.type === 'segment') segment = event;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const lines = (buffer + decoder.decode(value, { stream: true })).split('\n');
+          buffer = lines.pop();
+          for (const line of lines) receive(line);
+        }
+        receive(buffer + decoder.decode());
+        if (!meta || segment?.offset !== moves.length || !segment.moves.length ||
+            moves.length + segment.moves.length > meta.totalPlies ||
+            segment.moves.some((m,i) => m.ply !== moves.length+i+1 || !m.evalText ||
+              !Number.isFinite(m.accuracy) || m.fenBefore !==
+              (segment.moves[i-1]?.fenAfter ?? moves.at(-1)?.fenAfter ?? meta.startFen))) {
+          throw new Error('انقطع البث قبل اكتمال جميع النقلات.');
+        }
+      } catch (err) {
+        if (controller.signal.aborted || ++failures > 2) throw err;
+        await new Promise(resolve => setTimeout(resolve, failures * 500));
+        continue;
       }
-    };
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      leftover += decoder.decode(value, { stream: true });
-      const lines = leftover.split('\n');
-      leftover = lines.pop() || '';
-      for (const line of lines) {
-        processLine(line);
-      }
-    }
-
-    // Flush any remaining UTF-8 bytes and final NDJSON line without trailing newline
-    leftover += decoder.decode();
-    if (leftover.trim()) {
-      for (const line of leftover.split('\n')) {
-        processLine(line);
-      }
-    }
-
-    if (!receivedComplete && !receivedError && !controller.signal.aborted) {
-      showError('انقطع الاتصال بالخادم قبل اكتمال مراجعة جميع النقلات. حاول مجدداً أو اختر عمقاً أقل.');
-    }
+      first ??= segment;
+      failures = 0;
+      moves.push(...segment.moves);
+    } while (!first || moves.length < meta.totalPlies);
+    if (controller.signal.aborted) return;
+    handleStreamEvent({ ...first, type: 'complete', moves,
+      elapsedMs: performance.now() - started,
+      summary: buildGameSummary(moves, meta.headers, meta.opening) });
   } catch (err) {
-    if (err.name !== 'AbortError') {
+    if (!controller.signal.aborted && state.reviewAbort === controller) {
       showError(err.message || 'حدث خطأ أثناء الاتصال بمحرك Stockfish.');
     }
   } finally {
@@ -1515,12 +1532,7 @@ async function startAnalysis(pgnText) {
 }
 
 function handleStreamEvent(evt) {
-  if (evt.type === 'init') {
-    const eng = evt.engine || 'Stockfish 16';
-    els.engineNameText.textContent = eng.includes('NNUE') ? eng : `${eng} NNUE`;
-    els.progressCount.textContent = `0 / ${evt.totalPositions}`;
-    els.progressMoveInfo.textContent = `افتتاح: ${evt.opening?.nameAr || ''}`;
-  } else if (evt.type === 'progress') {
+  if (evt.type === 'progress') {
     pendingProgress = evt;
     if (!progressRafId) {
       progressRafId = requestAnimationFrame(flushProgressUi);
@@ -1528,12 +1540,14 @@ function handleStreamEvent(evt) {
   } else if (evt.type === 'error') {
     showError(evt.error);
   } else if (evt.type === 'complete') {
+    els.engineNameText.textContent = evt.engine;
     state.reviewData = evt;
     state.currentPly = 0;
     state.categoryCursor = {};
     state.lastMaterialFen = '';
     els.tabBtnSummary.disabled = false;
     els.tabBtnReview.disabled = false;
+    stopAutoPlay();
     renderSummary();
     renderMoveList();
     switchTab('summary');
@@ -1707,7 +1721,12 @@ function initUI() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (document.activeElement === els.pgnInput) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.matches('input, textarea, select, [contenteditable]')) return;
+    if (els.promoOverlay.classList.contains('visible')) {
+      if (e.key === 'Escape') els.promoOverlay.classList.remove('visible');
+      return;
+    }
+    if (e.key === ' ' && e.target.closest('button')) return;
     if (e.key === 'ArrowRight') {
       e.preventDefault();
       stopAutoPlay();
@@ -1719,11 +1738,11 @@ function initUI() {
       e.preventDefault();
       stopAutoPlay();
       goToPly(state.currentPly - 1, true);
-    } else if (e.key === 'ArrowUp') {
+    } else if (e.key === 'ArrowUp' || e.key === 'Home') {
       e.preventDefault();
       stopAutoPlay();
       goToPly(0, false);
-    } else if (e.key === 'ArrowDown') {
+    } else if (e.key === 'ArrowDown' || e.key === 'End') {
       e.preventDefault();
       stopAutoPlay();
       if (state.reviewData && els.paneSummary.classList.contains('active')) {
@@ -1751,6 +1770,7 @@ function initUI() {
     if (!state.reviewData) return;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      highlightActiveMoveInList();
       state.graphDrawn = false;
       if (els.paneSummary.classList.contains('active')) {
         drawEvalGraphStatic();
@@ -1762,8 +1782,9 @@ function initUI() {
   fetch('/api/health')
     .then((r) => r.json())
     .then((d) => {
+      if (!d.ok) els.engineNameText.textContent = d.error;
       if (d.engine) {
-        els.engineNameText.textContent = d.engine.includes('NNUE') ? d.engine : `${d.engine} NNUE`;
+        els.engineNameText.textContent = d.engine;
       }
     })
     .catch(() => {});

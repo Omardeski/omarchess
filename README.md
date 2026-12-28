@@ -1,25 +1,87 @@
-# Omar Chess Review (`omarchess.cloud.run`)
+# Omar Chess Review
 
-Arabic RTL Chess.com-style PGN Game Review web application powered by **Stockfish 16 NNUE** on Node.js + Express.
+Arabic RTL game review with Express, chess.js and server-side Stockfish.
 
-## Live Site
-- https://omarchess.cloud.run (deployed on Google Cloud Run, region `europe-west2`, service `chess-review`)
+## Run
 
-## Project Structure
-- `server.js` — Express server, resilient PGN parser (`parsePgnInput`), streaming NDJSON two-pass review endpoint (`POST /api/review`), live position analysis (`POST /api/analyze`), and health check (`GET /api/health`).
-- `engine.js` — Stockfish 16 UCI wrapper with LRU FEN cache, abort synchronization, and Cloud Run 1-vCPU tuning. Uses `STOCKFISH_PATH`, `./bin/stockfish`, or `/usr/games/stockfish`.
-- `classifier.js` — Chess.com-style Expected Points Loss (EPL) move classification (`brilliant`, `great`, `best`, `excellent`, `good`, `book`, `inaccuracy`, `mistake`, `miss`, `blunder`), CAPS2-calibrated accuracy, and Arabic coach commentary.
-- `openings.js` — ECO opening book with Arabic & English names.
-- `public/index.html` — Arabic RTL single-page UI with wooden chessboard, vertical eval bar, Import/Summary/Review tabs, and 5-button navigation dock.
-- `public/styles.css` — Luxury Walnut & Maple wood board theme (plus Mahogany and Tournament Green), GPU eval bar, responsive layout.
-- `public/app.js` — ES module frontend: diff-patched 64-square board, GPU piece sliding animation, wooden WebAudio sounds, NDJSON stream reader, move list, and interactive board exploration.
-- `public/badges.js` — Vector SVG move-classification badges cached as data URIs.
-- `public/pieces.js` — Vector SVG Staunton chess pieces cached as data URIs.
+Use Node.js 24. Install Stockfish 16 NNUE as an executable in `./bin/stockfish` or at
+`/usr/games/stockfish`. An explicit `STOCKFISH_PATH` overrides discovery. The
+executable and dependencies are excluded from Git. Supply the binary separately
+when deploying from a clean clone. Check its version through `GET /api/health`.
 
-## Running Locally
-```bash
-npm install
-# Requires Stockfish installed at /usr/games/stockfish (e.g. sudo apt-get install stockfish) or bin/stockfish
+```sh
+npm ci
+npm test
 npm start
-# Open http://localhost:8080
 ```
+
+The integration tests need Stockfish and are skipped if it is absent. The local
+server uses port 8080 by default. Cloud Run sets PORT and K_SERVICE. It runs
+`node server.js`, listens on all interfaces, and shares one single-threaded UCI
+process between review and exploration.
+
+## Review
+
+- POST JSON with `pgn` and `depth` (10–22, default 16) to `/api/review`.
+  The NDJSON response contains init, progress, and complete or error events.
+  One standard game per request, up to 2 MB of JSON. Only the main line is scored.
+  Invalid moves, unclosed comments or variations and extra games are reported.
+- The browser uses `segmented: true` with a zero-based `offset` and the prior move's
+  classification in `previous`. After finishing a move past the time target
+  (REVIEW_SEGMENT_MS, default 45000), the server returns a segment. The browser
+  validates consecutive plies and FEN continuity, retries interrupted segments
+  twice and builds the report only after receiving every move. Reloading loses
+  in-memory progress. Allow time for individual searches and queueing in the
+  Cloud Run request timeout.
+- Search targets the selected depth, with extra verification of shallow checks
+  and selected two-line searches. A search timeout (90 seconds per command)
+  or missing score triggers a fresh process and one retry. Terminal positions
+  have a result instead of a continuation.
+- POST `fen`, `depth` and `multipv` to `/api/analyze` for interactive analysis.
+
+## Scoring
+
+`classifier.js` estimates the mover's winning chances with a logistic curve.
+It applies material and mate penalties and an exponential accuracy curve.
+The best engine move and forced replies incur no loss. A large gap to the
+second choice can qualify a move as great. A sound material sacrifice can
+qualify as brilliant. The opening book in `openings.js` is finite.
+`public/summary.mjs` aggregates weighted decision losses. It applies a bounded
+odds adjustment up to 2.4, introduced gradually over ten weighted decisions.
+A single zero cannot force the entire game accuracy to zero. See the
+[paired benchmark](benchmark/README.md) for calibration and limitations.
+These are project-specific estimates. Ratings, accuracy and classifications
+can differ from Chess.com and depend on search depth.
+
+### Tactical verification
+
+`verification.js` rechecks critical decisions with two variations at the
+same root and depth. The target is one extra ply for routine comparisons
+and two for tactical ones, capped at depth 22. A restricted search compares
+the move played with the original recommendation. If the ranking reverses,
+an unrestricted search checks all legal moves. Restricted searches have
+separate cache entries and cannot establish uniqueness.
+
+Before finalizing a penalty of at least 9 percentage points, the server
+checks all legal moves at a target of at least 15 and normally four
+plies above the requested depth (ceiling 22). If the played move is absent
+from the two leading lines, it is compared directly with the leading move.
+Forced and terminal decisions skip this pass.
+
+- Great requires an unrestricted gap of at least 20 percentage points and
+  a second choice below 65%. Forced moves and routine recaptures are excluded.
+- Brilliant requires evidence of an accepted sacrifice in the engine line.
+  Legal recaptures on the same square are searched up to 64 nodes. Unclear
+  exchanges and declined sacrifices receive no sacrifice bonus.
+- The report separates the raw loss estimate from the loss used for scoring.
+  The board shows the position evaluation. Verification depth in the coach
+  card refers to the decision at the preceding position.
+- Forced replies remain in the move list but do not enter aggregate accuracy.
+  Book moves carry 70% of normal weight. Positions with an initial White
+  probability outside the 6–94% interval carry 40% weight. A dash means there were no decisions
+  to score or fewer than eight non-book decisions for the rating estimate.
+- Endgame starts when remaining material on both sides totals at most six
+  phase units (queen 4, rook 2, minor piece 1).
+
+These thresholds are heuristics. The extra searches increase CPU time,
+particularly in tactical games. No client-side engine is required.

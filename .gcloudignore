@@ -12,3 +12,7 @@ coverage/
 *.map
 *.d.ts
 *.tsbuildinfo
+
+node_modules/
+
+benchmark/
