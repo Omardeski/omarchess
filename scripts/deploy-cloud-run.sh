@@ -25,19 +25,31 @@ git -C source fetch -q --depth=1 https://github.com/Omardeski/omarchess.git "$re
 git -C source checkout -q --detach "$revision"
 curl --retry 3 -fsSL https://github.com/official-stockfish/Stockfish/releases/download/sf_16/stockfish-ubuntu-x86-64.tar -o stockfish.tar
 echo 'efca1c60ec11fd9628425f3ee40644ad1618535ddf881c16385a86f7fc9e0983  stockfish.tar' | sha256sum -c -
-mkdir -p source/bin
-tar -xOf stockfish.tar stockfish/stockfish-ubuntu-x86-64 >source/bin/stockfish
-cd source
+# Stage an allowlisted, self-contained source tree. Never upload the checkout,
+# caller credentials, local development dependencies or deployment tooling.
+mkdir -p app/bin
+cp -R source/public app/
+cp source/{package.json,package-lock.json,server.js,engine.js,classifier.js,openings.js,pgn.js,verification.js} app/
+tar -xOf stockfish.tar stockfish/stockfish-ubuntu-x86-64 >app/bin/stockfish
+cd app
 chmod 755 bin/stockfish
 bin/stockfish quit
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+printf '.git/\n.env*\n' >.gcloudignore
 gcloud meta list-files-for-upload >"$work/manifest"
 grep -Fxq bin/stockfish "$work/manifest"
-if grep -q '^node_modules/' "$work/manifest"; then exit 1; fi
+for file in node_modules/express/package.json node_modules/chess.js/dist/esm/chess.js public/summary.mjs; do
+  grep -Fxq "$file" "$work/manifest" || { echo "Missing: $file" >&2; exit 1; }
+done
+node -e "require('express');require('chess.js');require('./verification')"
+gcloud beta run deploy --help >"$work/flags"
+grep -q -- '--no-build' "$work/flags"
 echo "Verified Cloud Run source $revision"
 if [[ $publish == no ]]; then exit 0; fi
 
 # Keep existing IAM, service account, environment and scaling settings.
-gcloud run deploy "$service" "${target[@]}" --source=. --cpu=1 --quiet
+gcloud beta run deploy "$service" "${target[@]}" --source=. --cpu=1 --quiet \
+  --no-build --run-upload --base-image=nodejs24 --command=npm --args=start
 gcloud run services describe "$service" "${target[@]}" --format='yaml(status.latestReadyRevisionName,status.traffic)'
 for attempt in {1..10}; do
   if curl -fsS --max-time 20 "$site/app.js?rev=$revision" -o "$work/app.js" &&
